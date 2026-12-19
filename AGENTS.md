@@ -99,11 +99,13 @@ they drift or if a new top-level module is missing from `py-modules`.
 
 ## Status (2026-12-19)
 
-- Complete and verified **without a camera** (model loads, detector runs, config keys valid,
-  29 tests). **Not yet tested with the user's real webcam**: thresholds in `gestures.py`
-  (1.45, 145°, 150°, pinch 0.35) may need tuning — the panel shows each value against its
-  threshold.
-- Public on GitHub: `git@github.com:alejandrobergasa/gesturedesk.git`.
+- Complete and verified **without a camera**: 64 tests + ruff in CI; config validation, atomic
+  model download, active zone, tray icon + auto-disarm, record/replay, phone camera (tested with
+  headless Edge + fake camera). **Not yet tested with the user's real webcam or iPhone**:
+  thresholds in `gestures.py` (1.45, 145°, 150°, pinch 0.35) and `active_zone` (0.8, 0.07) may
+  need tuning — the panel shows each value against its threshold. Ask for a recording
+  (`--dry-run --record recordings/x.jsonl`) and tune from it.
+- Public on GitHub: `git@github.com:alejandrobergasa/gesturedesk.git`. No LICENSE yet (user's call).
 
 ## To do / ideas
 
