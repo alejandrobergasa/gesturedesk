@@ -32,6 +32,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
+import cameras
 import hud
 import model
 import settings
@@ -211,53 +212,6 @@ class App:
                 del self.holds[h]
 
 
-def parse_source(value) -> int | str:
-    """Camera index (0, "1"), "phone" or stream URL ("http://...", "rtsp://...")."""
-    if isinstance(value, int):
-        return value
-    value = str(value).strip()
-    return int(value) if value.isdigit() else value
-
-
-def open_camera(source: int | str, width: int, height: int,
-                phone_cfg: dict | None = None) -> cv2.VideoCapture:
-    if source == "phone":
-        from phone import PhoneCamera  # lazy import: only needed in this mode
-        opts = phone_cfg or {}
-        return PhoneCamera(port=opts.get("port", 8443), host=opts.get("host"),
-                           width=width, height=height)
-    if isinstance(source, int):
-        backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-        cap = cv2.VideoCapture(source, backend)
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
-    else:
-        cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
-    # Minimal buffer: we want the newest frame, not a backlog of old ones.
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-    return cap
-
-
-def list_cameras(max_index: int = 8) -> None:
-    # Silence OpenCV warnings while probing indices that do not exist.
-    cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
-    print("Looking for cameras...")
-    found = 0
-    for i in range(max_index):
-        cap = open_camera(i, 640, 480)
-        ok, frame = cap.read() if cap.isOpened() else (False, None)
-        cap.release()
-        if ok and frame is not None:
-            h, w = frame.shape[:2]
-            print(f"  [{i}] {w}x{h}")
-            found += 1
-    if not found:
-        print("  None found.")
-    else:
-        print('Put the index in "camera_index" in config.json or use --camera N.')
-    print("To use your phone without installing apps: --camera phone")
-
-
 def fit_frame(frame, width: int, height: int):
     """Scale keeping the aspect ratio and pad with black up to width x height."""
     fh, fw = frame.shape[:2]
@@ -323,29 +277,46 @@ def process_hands(app: App, detected: list[DetectedHand], now: float,
     return ignored + active  # active last: it wins in the per-hand panel
 
 
-def camera_frames(cap, landmarker, source, width: int, height: int, phone_cfg: dict | None):
-    """Yield (frame, detected_hands, detection_ms, now) from a live camera."""
-    is_stream = isinstance(source, str) and source != "phone"
+def no_signal_frame(width: int, height: int, label: str, opening: str | None = None) -> np.ndarray:
+    img = np.full((height, width, 3), (24, 20, 18), np.uint8)
+    lines = ([(f"Opening {opening}...", height // 2, 0.6, hud.TEXT)] if opening else
+             [(f"No image from {label}", height // 2 - 10, 0.6, hud.TEXT),
+              ("Press C or click the camera name to choose another", height // 2 + 20, 0.45,
+               hud.DIM)])
+    for text, y, scale, color in lines:
+        tw = cv2.getTextSize(hud._ascii(text), hud.FONT, scale, 1)[0][0]
+        hud.text(img, text, ((width - tw) // 2, y), scale, color)
+    return img
+
+
+def camera_frames(live: cameras.LiveCamera, landmarker):
+    """Yield (frame, detected_hands, detection_ms, now) from the live camera.
+
+    When the camera gives nothing, yields a "no image" frame so the window stays
+    responsive (and the camera picker usable)."""
     t0 = time.monotonic()
     last_ts = -1
     lost_since = 0.0
     try:
         while True:
-            ok, frame = cap.read()
-            if not ok:
-                lost_since = lost_since or time.monotonic()
-                if is_stream and time.monotonic() - lost_since > 2.0:
+            ok, frame = live.read()
+            now = time.monotonic()
+            if not ok or frame is None:
+                lost_since = lost_since or now
+                is_stream = isinstance(live.source, str) and live.source != cameras.PHONE
+                if is_stream and now - lost_since > 2.0:
                     print("Stream lost, reconnecting...")
-                    cap.release()
-                    cap = open_camera(source, width, height, phone_cfg)
-                    lost_since = time.monotonic()
-                else:
-                    time.sleep(0.05)
+                    live.reopen()
+                    lost_since = now
+                if not live.opened or now - lost_since > 0.5:
+                    label = live.label_for(live.switching) if live.switching is not None else None
+                    yield no_signal_frame(live.width, live.height, live.label, label), [], 0.0, now
                 continue
-            if lost_since and is_stream:
+            if lost_since and isinstance(live.source, str) and live.source != cameras.PHONE:
                 print("Stream recovered.")
             lost_since = 0.0
-            frame = fit_frame(frame, width, height)
+            frame = fit_frame(frame, live.width, live.height)
+            live.note_frame(frame, now)
             frame = cv2.flip(frame, 1)  # mirror: MediaPipe expects a selfie-style image
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
@@ -362,7 +333,7 @@ def camera_frames(cap, landmarker, source, width: int, height: int, phone_cfg: d
                                                             result.handedness, strict=True)]
             yield frame, detected, det_ms, time.monotonic()
     finally:
-        cap.release()
+        live.release()
         landmarker.close()
 
 
@@ -410,7 +381,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.list_cameras:
-        list_cameras()
+        cameras.list_cameras()
         return 0
 
     try:
@@ -421,6 +392,8 @@ def main() -> int:
             print(f"  - {problem}")
         return 1
     width, height = cfg.get("width", 640), cfg.get("height", 480)
+    live: cameras.LiveCamera | None = None
+    pick_on_start = False
     app = App(cfg=cfg, armed=cfg.get("start_armed", False),
               dry_run=args.dry_run or bool(args.replay))
     preview = not args.no_preview
@@ -441,15 +414,31 @@ def main() -> int:
             print(f"Check your internet connection, or download {model.MODEL_URL}")
             print(f"manually and save it as {MODEL_PATH}")
             return 1
-        source = parse_source(args.camera if args.camera is not None else cfg.get("camera_index", 0))
-        cap = open_camera(source, width, height, cfg.get("phone"))
-        if not cap.isOpened():
-            print(f"Could not open camera {source!r}. "
-                  "Try --list-cameras or another camera_index in config.json.")
-            landmarker.close()
-            return 1
-        source_label = str(source)
-        frames = camera_frames(cap, landmarker, source, width, height, cfg.get("phone"))
+        cameras.silence_opencv()
+        live = cameras.LiveCamera(
+            width, height, cfg.get("phone"),
+            thumb_grabber=lambda s: _flipped(cameras.grab_frame(s, width, height)))
+        live.names = cameras.camera_names()
+        # --camera wins; otherwise the camera last picked in the window, then config.json.
+        if args.camera is not None:
+            candidates = [cameras.parse_source(args.camera)]
+        else:
+            candidates = [cameras.remembered_source(),
+                          cameras.parse_source(cfg.get("camera_index", 0))]
+        for source in dict.fromkeys(c for c in candidates if c is not None):
+            error = live.open(source)
+            if error is None:
+                break
+            print(f"Camera: {error}")
+        if live.source is None:
+            if not preview:
+                print("No camera could be opened. Try --list-cameras or --camera N.")
+                live.release()
+                landmarker.close()
+                return 1
+            pick_on_start = True
+        source_label = live.label
+        frames = camera_frames(live, landmarker)
 
     recorder = Recorder(args.record, (width, height)) if args.record else None
 
@@ -458,11 +447,43 @@ def main() -> int:
     canvas_size = None
     window_open = False
 
+    clicks: list[tuple[int, int]] = []
+
+    def on_mouse(event, x, y, _flags, _param) -> None:
+        if event == cv2.EVENT_LBUTTONUP:
+            clicks.append((x, y))
+
     def open_window() -> None:
         nonlocal window_open, canvas_size
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
+        cv2.setMouseCallback(WINDOW, on_mouse)
         window_open, canvas_size = True, None
+
+    # Camera picker (C key, click on the camera name, or the tray's Camera menu).
+    picker: dict | None = None
+
+    def open_picker() -> None:
+        nonlocal picker
+        if live is None:
+            return
+        live.names = cameras.camera_names() or live.names
+        extra = live.source if isinstance(live.source, str) else None
+        cams = cameras.list_sources(names=live.names, extra=extra, probe=False)
+        live.load_thumbnails([c.source for c in cams if c.source != live.source])
+        current = next((i for i, c in enumerate(cams) if c.source == live.source), 0)
+        picker = {"cams": cams, "sel": current, "rects": [], "msg": ""}
+
+    def choose_camera(source) -> None:
+        nonlocal picker
+        if live is None:
+            return
+        if source == live.source:
+            picker = None
+        elif live.switch(source):
+            app.notify(f"Opening {live.label_for(source)}...")
+            if picker:
+                picker["msg"] = ""
 
     def close_window() -> None:
         nonlocal window_open
@@ -472,12 +493,19 @@ def main() -> int:
 
     if preview:
         open_window()
+        if pick_on_start:
+            open_picker()
 
     tray = None
     if cfg.get("tray", True) and not args.no_tray and not args.replay:
         try:
             from tray import Tray
-            tray = Tray(lambda: app.armed, lambda: window_open)
+            tray_cams = ([(c.source, c.name) for c in
+                          cameras.list_sources(names=live.names, extra=live.source, probe=False)]
+                         if live else [])
+            tray = Tray(lambda: app.armed, lambda: window_open,
+                        cameras=lambda: tray_cams,
+                        current_camera=lambda: live.source if live else None)
         except Exception as e:  # noqa: BLE001 - the tray is optional
             print(f"Tray icon unavailable ({e}); continuing without it.")
 
@@ -512,6 +540,21 @@ def main() -> int:
             if wall - fps_t >= 0.5:
                 stats.fps, fps_t, fps_n = fps_n / (wall - fps_t), wall, 0
 
+            if live is not None:
+                switched = live.poll()
+                if switched:
+                    msg, kind = switched
+                    app.notify(msg, kind)
+                    if kind == "info":
+                        picker = None
+                    elif picker:
+                        picker["msg"] = msg
+                stats.source = live.label
+                stats.warning = ""
+                if live.is_frozen(now):
+                    stats.warning = (f"The image from {live.label} is frozen - is its app "
+                                     "running? Press C to pick another camera")
+
             if tray:
                 quit_requested = False
                 while not tray.commands.empty():
@@ -524,20 +567,57 @@ def main() -> int:
                         open_window()
                     elif cmd == "quit":
                         quit_requested = True
+                    elif isinstance(cmd, tuple) and cmd[0] == "camera":
+                        choose_camera(cmd[1])
                 tray.refresh()
                 if quit_requested:
                     break
 
             if window_open:
+                clean = frame.copy() if picker else None
                 canvas = hud.render(frame, app, hands, stats, show_indices, show_panel)
+                if picker:
+                    picker["rects"] = hud.draw_picker(canvas, _picker_entries(picker, live, clean),
+                                                      picker["sel"], picker["msg"])
                 if canvas.shape[:2] != canvas_size:
                     canvas_size = canvas.shape[:2]
                     cv2.resizeWindow(WINDOW, canvas.shape[1], canvas.shape[0])
                 cv2.imshow(WINDOW, canvas)
-                key = cv2.waitKey(1) & 0xFF
+                key_ex = cv2.waitKeyEx(1)
+                key = key_ex if 0 <= key_ex < 256 else -1
+
+                pending_clicks, clicks[:] = clicks[:], []
+                if picker:
+                    n = len(picker["cams"])
+                    for x, y in pending_clicks:
+                        for i, (x0, y0, x1, y1) in enumerate(picker["rects"]):
+                            if x0 <= x <= x1 and y0 <= y <= y1:
+                                picker["sel"] = i
+                                choose_camera(picker["cams"][i].source)
+                    if key == ord("q"):
+                        break
+                    if key in (27, ord("c")) and live.source is not None:
+                        picker = None
+                    elif ord("1") <= key <= ord("9") and key - ord("1") < n:
+                        picker["sel"] = key - ord("1")
+                        choose_camera(picker["cams"][picker["sel"]].source)
+                    elif key == 13:
+                        choose_camera(picker["cams"][picker["sel"]].source)
+                    elif key_ex in ARROWS:
+                        step = ARROWS[key_ex]
+                        picker["sel"] = (picker["sel"] + step) % n
+                    key = -1  # the picker consumes the other keys
+                else:
+                    fw = frame.shape[1]
+                    x0, y0, x1, y1 = hud.CAMERA_CHIP
+                    if live is not None and show_panel and any(
+                            x0 <= x - fw <= x1 and y0 <= y <= y1 for x, y in pending_clicks):
+                        open_picker()
                 if key in (ord("q"), 27):
                     break
-                if key == ord("a"):
+                if key == ord("c") and not picker:
+                    open_picker()
+                elif key == ord("a"):
                     app.set_armed(not app.armed)
                 elif key == ord("i"):
                     show_indices = not show_indices
@@ -572,6 +652,23 @@ def main() -> int:
     if args.replay:
         print_summary(counts, app, n_frames)
     return 0
+
+
+# waitKeyEx codes for the arrow keys on Windows (left/up: previous, right/down: next).
+ARROWS = {2424832: -1, 2490368: -1, 2555904: 1, 2621440: 1}
+
+
+def _flipped(frame):
+    return None if frame is None else cv2.flip(frame, 1)
+
+
+def _picker_entries(picker: dict, live: cameras.LiveCamera, current_frame) -> list[hud.PickerEntry]:
+    return [hud.PickerEntry(
+        source=c.source, name=c.name,
+        thumb=current_frame if c.source == live.source else live.thumbs.get(c.source),
+        loading=c.source in live.thumbs_loading,
+        current=c.source == live.source,
+        switching=live.switching == c.source) for c in picker["cams"]]
 
 
 if __name__ == "__main__":

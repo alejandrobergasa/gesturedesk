@@ -9,3 +9,4 @@ recordings/
 build/
 dist/
 .ruff_cache/
+state.json

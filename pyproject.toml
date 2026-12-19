@@ -23,6 +23,7 @@ dependencies = [
     "pynput>=1.7,<2",
     "cryptography>=42",
     "pystray>=0.19",
+    "cv2-enumerate-cameras>=1.1",
 ]
 
 [project.optional-dependencies]
@@ -32,7 +33,7 @@ dev = ["pytest>=8", "ruff>=0.8"]
 gesturedesk = "main:main"
 
 [tool.setuptools]
-py-modules = ["main", "gestures", "actions", "hud", "phone", "recording", "settings", "model", "tray"]
+py-modules = ["main", "cameras", "gestures", "actions", "hud", "phone", "recording", "settings", "model", "tray"]
 
 [tool.ruff]
 line-length = 110

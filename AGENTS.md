@@ -34,6 +34,7 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 | `gestures.py` | `analyze()` → `HandAnalysis` (gesture, finger states, per-finger metrics, pinch, thumb direction); thresholds as constants (`THUMB_FAR_RATIO`, …); `finger_states()` uses 3D world landmarks (PIP angle + distance to wrist; thumb relative to palm width); `classify()` → gesture name |
 | `model.py` | `ensure_model()`: atomic download to `.part`, zip check, corrupt files re-downloaded; `main.create_landmarker()` retries once if MediaPipe cannot load it |
 | `tray.py` | pystray icon on its own thread; menu clicks queued in `Tray.commands` (`arm`/`window`/`quit`) and drained by the main loop. Optional: failures fall back to no tray; disabled in `--replay` |
+| `cameras.py` | `list_sources()` (names via `cv2-enumerate-cameras`, DSHOW order = OpenCV index), `LiveCamera`: **one worker thread owns every capture** (OpenCV's DSHOW backend corrupts the heap if devices are opened/read from different threads) — reads into a latest-frame slot and runs requests (switch, thumbnails, reconnect); `state.json` remembers the picked camera; frozen-image detection |
 | `settings.py` | `load_config()` + `validate()`: every problem reported with its location (`bindings[3].action.keys[1]`); startup exits on errors, reload (`r`) keeps the previous config |
 | `actions.py` | `run_action()` / `describe_action()`: types `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
 | `config.json` | Camera, timings, arm gesture and `bindings` gesture+hand → action (optional `label`) |
@@ -64,7 +65,11 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
   per-finger metrics vs threshold, firing state of each hand and events. `App.update` returns
   `HoldInfo` (none/unbound/disarmed/toggle/holding/cooldown/fired/repeating) with the stable and
   raw gesture.
-- Window keys: `q`/Esc quit, `a` arm, `t` always on top, `r` reload config, `i` landmark
+- **Camera picker** (`c`, click on the panel's camera chip, tray submenu): `hud.draw_picker` over
+  the canvas, tiles hit-tested on mouse clicks (`cv2.setMouseCallback`). Source priority:
+  `--camera` > `state.json` > `camera_index`; if nothing opens the window starts on the picker
+  and `camera_frames` yields "no image" frames so the UI stays responsive.
+- Window keys: `c` camera picker, `q`/Esc quit, `a` arm, `t` always on top, `r` reload config, `i` landmark
   indices, `p` panel. `--no-preview` for headless mode.
 - Video source: `camera_index` (config) or `--camera` accepts an index (DirectShow on Windows) or
   a URL (`CAP_FFMPEG`, buffer 1, reconnects after 2 s without frames). Every frame is fitted to

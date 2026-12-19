@@ -61,7 +61,7 @@ quit. With the tray, closing the window keeps gesturedesk running; start it hidd
 For safety it **disarms itself after 5 minutes without hands** (`auto_disarm_seconds`, 0 = never);
 the window warns you before it happens.
 
-Window keys: `q` quit · `a` arm · `t` always on top · `r` reload config ·
+Window keys: `c` camera picker, `q` quit · `a` arm · `t` always on top · `r` reload config ·
 `i` landmark numbers · `p` show/hide panel.
 
 ## Use your phone as the camera (no apps needed)
@@ -95,13 +95,21 @@ apply the self-signed certificate exception to WebSocket connections.
 
 ## Choosing a camera
 
+Press **`C`** in the window (or click the camera name at the top of the panel) to open the
+camera picker: every camera with its name and a live thumbnail, plus the phone. Click one, press
+its number, or use the arrows + Enter. It also lives in the tray menu (**Camera**). The camera
+you pick is remembered for the next run (`state.json`, git-ignored). If a camera only sends a
+frozen picture (typically a virtual camera whose app is closed, e.g. "Please run iVCam"), the
+window tells you so.
+
 ```bash
-python main.py --list-cameras            # show the index of each camera
-python main.py --camera 1                # use camera 1
+python main.py --list-cameras            # names, resolution, frozen images
+python main.py --camera 1                # use camera 1 for this run
 python main.py --camera http://192.168.1.50:4747/video   # MJPEG/RTSP network stream
 ```
 
-To make it permanent, put the index, `"phone"` or the URL in `camera_index` in `config.json`.
+Priority: `--camera`, then the camera picked in the window, then `camera_index` in
+`config.json` (an index, `"phone"` or a URL). If none opens, the window starts on the picker.
 If you use a webcam app on your phone, turn off its mirror mode: gesturedesk already mirrors the
 image (if the HUD says `L` when you raise your right hand, it is mirrored twice).
 

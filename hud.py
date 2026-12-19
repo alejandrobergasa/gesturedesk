@@ -64,6 +64,7 @@ class Stats:
     source: str = ""
     size: tuple[int, int] = (0, 0)
     modes: list[str] = field(default_factory=list)   # e.g. ["REC"], ["REPLAY"], ["DRY RUN"]
+    warning: str = ""      # shown under the video (e.g. frozen camera image)
 
 
 # ------------------------------------------------------------------- primitives
@@ -257,8 +258,13 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
     cv2.circle(p, (18, 20), 7, col, -1, cv2.LINE_AA)
     text(p, "ARMED" if app.armed else "DISARMED", (32, 27), 0.7, col, 2)
     text_right(p, f"{stats.fps:4.1f} fps", w - 12, 27, 0.55)
-    text(p, f"detection {stats.det_ms:4.1f} ms   camera {_clip(stats.source, 14)}   "
-            f"{stats.size[0]}x{stats.size[1]}", (12, 50), 0.4, DIM)
+    # Camera chip: click it (or press C) to open the camera picker.
+    x0, y0, x1, y1 = CAMERA_CHIP
+    cv2.rectangle(p, (x0, y0), (x1, y1), CARD, -1)
+    cw = text(p, _clip(stats.source, 30), (x0 + 6, y1 - 6), 0.42, TEXT)
+    text(p, "[C] change", (min(x0 + 14 + cw, x1 - 78), y1 - 6), 0.38, CYAN)
+    text_right(p, f"{stats.det_ms:4.1f} ms  {stats.size[0]}x{stats.size[1]}", w - 12, y1 - 6,
+               0.38, DIM)
     # Mode badges (REC / REPLAY / DRY RUN) next to the armed state.
     bx = 32 + cv2.getTextSize("DISARMED", FONT, 0.7, 2)[0][0] + 14
     for mode in stats.modes:
@@ -283,7 +289,7 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
         text(p, _clip(msg, 44), (78, y), 0.4, ecol)
         y += 17
 
-    text(p, "q quit  a arm  t on top  r reload  i indices  p panel",
+    text(p, "q quit  a arm  c camera  t top  r reload  i idx  p panel",
          (12, height - 9), 0.36, FAINT)
     return p
 
@@ -301,7 +307,9 @@ def render(frame, app, hands: list[HandView], stats: Stats,
     # Strip under the video: latest event or a usage hint.
     sy = fh + (height - fh) // 2 + 7
     recent = app.events[-1] if app.events else None
-    if recent and time.time() - app.last_msg_t < 3:
+    if stats.warning:
+        text(canvas, _clip(stats.warning, 64), (12, sy), 0.48, ORANGE, 1)
+    elif recent and time.time() - app.last_msg_t < 3:
         _, msg, kind = recent
         ecol = {"action": GREEN, "arm": CYAN, "error": RED}.get(kind, YELLOW)
         text(canvas, _clip(msg, 52), (12, sy), 0.6, ecol, 2)
@@ -318,3 +326,96 @@ def render(frame, app, hands: list[HandView], stats: Stats,
     if show_panel:
         canvas[:, fw:] = draw_panel(height, app, hands, stats)
     return canvas
+
+
+# --------------------------------------------------------------- camera picker
+
+# Clickable camera name in the panel header (panel coordinates).
+CAMERA_CHIP = (8, 36, 300, 56)
+
+
+@dataclass
+class PickerEntry:
+    source: object
+    name: str
+    thumb: np.ndarray | None = None
+    loading: bool = False
+    current: bool = False
+    switching: bool = False
+
+
+def _phone_tile(w: int, h: int) -> np.ndarray:
+    t = np.full((h, w, 3), CARD, np.uint8)
+    cx, cy, pw, ph = w // 2, h // 2, max(h // 4, 12), max(h // 2, 24)
+    cv2.rectangle(t, (cx - pw // 2, cy - ph // 2), (cx + pw // 2, cy + ph // 2), DIM, 2, cv2.LINE_AA)
+    cv2.circle(t, (cx, cy + ph // 2 - 6), 2, DIM, -1, cv2.LINE_AA)
+    text(t, "scan a QR code", (cx - 52, min(h - 8, cy + ph // 2 + 18)), 0.4, DIM)
+    return t
+
+
+def _fit_thumb(img: np.ndarray, w: int, h: int) -> np.ndarray:
+    ih, iw = img.shape[:2]
+    scale = min(w / iw, h / ih)
+    nw, nh = max(1, int(iw * scale)), max(1, int(ih * scale))
+    out = np.zeros((h, w, 3), np.uint8)
+    x, y = (w - nw) // 2, (h - nh) // 2
+    out[y:y + nh, x:x + nw] = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
+    return out
+
+
+def picker_layout(width: int, height: int, n: int) -> list[tuple[int, int, int, int]]:
+    """Tile rectangles (x0, y0, x1, y1) for n entries, centred in the canvas."""
+    if n <= 0:
+        return []
+    cols = 1 if n == 1 else 2 if n <= 4 else 3
+    rows = -(-n // cols)
+    gap, top, label_h = 14, 64, 34
+    tile_w = min(300, (width - gap * (cols + 1)) // cols)
+    thumb_h = tile_w * 9 // 16
+    while rows * (thumb_h + label_h + gap) > height - top - 30 and thumb_h > 40:
+        thumb_h -= 8
+        tile_w = thumb_h * 16 // 9
+    tile_h = thumb_h + label_h
+    x_start = (width - (cols * tile_w + (cols - 1) * gap)) // 2
+    rects = []
+    for i in range(n):
+        r, c = divmod(i, cols)
+        x0 = x_start + c * (tile_w + gap)
+        y0 = top + r * (tile_h + gap)
+        rects.append((x0, y0, x0 + tile_w, y0 + tile_h))
+    return rects
+
+
+def draw_picker(canvas: np.ndarray, entries: list[PickerEntry], selected: int,
+                message: str = "") -> list[tuple[int, int, int, int]]:
+    """Draw the camera picker over the canvas; returns the tile rectangles."""
+    h, w = canvas.shape[:2]
+    canvas[:] = (canvas * 0.25).astype(np.uint8)
+    text(canvas, "CHOOSE A CAMERA", (20, 34), 0.7, TEXT, 2)
+    text_right(canvas, "click or press 1-9   arrows + Enter   Esc close", w - 20, 32, 0.45, DIM)
+    rects = picker_layout(w, h, len(entries))
+    for i, (e, (x0, y0, x1, y1)) in enumerate(zip(entries, rects, strict=True)):
+        tw, th = x1 - x0, y1 - y0 - 34
+        if e.source == "phone":
+            tile = _phone_tile(tw, th)
+        elif e.thumb is not None:
+            tile = _fit_thumb(e.thumb, tw, th)
+        else:
+            tile = np.full((th, tw, 3), CARD, np.uint8)
+            text(tile, "loading..." if e.loading else "no image", (tw // 2 - 40, th // 2 + 5),
+                 0.5, DIM)
+        canvas[y0:y0 + th, x0:x1] = tile
+        cv2.rectangle(canvas, (x0, y0 + th), (x1, y1), CARD, -1)
+        border = GREEN if e.current else YELLOW if i == selected else FAINT
+        cv2.rectangle(canvas, (x0, y0), (x1, y1), border, 3 if i == selected or e.current else 1)
+        if i < 9:
+            cv2.rectangle(canvas, (x0, y0), (x0 + 26, y0 + 24), (0, 0, 0), -1)
+            text(canvas, str(i + 1), (x0 + 7, y0 + 18), 0.55, TEXT, 2)
+        text(canvas, _clip(e.name, max(8, tw // 9)), (x0 + 8, y0 + th + 15), 0.45, TEXT)
+        status = ("in use" if e.current else "opening..." if e.switching else
+                  f"{e.thumb.shape[1]}x{e.thumb.shape[0]}" if e.thumb is not None else "")
+        text(canvas, status, (x0 + 8, y0 + th + 29), 0.38,
+             GREEN if e.current else YELLOW if e.switching else DIM)
+    if message:
+        text(canvas, _clip(message, 90), (20, h - 14), 0.5, RED, 1)
+    return rects
