@@ -22,7 +22,9 @@ The hand model (~8 MB) is downloaded automatically on first run.
 ## Usage
 
 It starts **disarmed** (nothing is triggered). Hold 🤘 (`rock`) for ~1 s to arm/disarm.
-A gesture has to be held for ~0.6 s before it fires (progress bar on screen).
+A gesture has to be held for ~0.3 s before it fires (progress bar on screen); tune
+`hold_seconds`, `cooldown_seconds` and `debounce_seconds` in `config.json` (lower = faster,
+but more accidental triggers).
 
 | Gesture | Right hand | Left hand |
 |---|---|---|
@@ -61,7 +63,7 @@ quit. With the tray, closing the window keeps gesturedesk running; start it hidd
 For safety it **disarms itself after 5 minutes without hands** (`auto_disarm_seconds`, 0 = never);
 the window warns you before it happens.
 
-Window keys: `c` camera picker, `q` quit · `a` arm · `t` always on top · `r` reload config ·
+Window keys: `c` camera picker, `m` swap left/right, `q` quit · `a` arm · `t` always on top · `r` reload config ·
 `i` landmark numbers · `p` show/hide panel.
 
 ## Use your phone as the camera (no apps needed)
@@ -110,8 +112,12 @@ python main.py --camera http://192.168.1.50:4747/video   # MJPEG/RTSP network st
 
 Priority: `--camera`, then the camera picked in the window, then `camera_index` in
 `config.json` (an index, `"phone"` or a URL). If none opens, the window starts on the picker.
-If you use a webcam app on your phone, turn off its mirror mode: gesturedesk already mirrors the
-image (if the HUD says `L` when you raise your right hand, it is mirrored twice).
+### Left and right swapped?
+
+Some cameras (phone apps, the phone's front camera) already send a mirrored image, so your right
+hand shows up as LEFT. Press **`M`** (or tray → **Swap left/right**) to fix it: the choice is
+remembered per camera and the panel shows an `L/R SWAPPED` badge. `"mirror": false` in
+`config.json` changes the default for every camera.
 
 ## Record and replay sessions
 

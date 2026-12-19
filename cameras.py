@@ -182,16 +182,37 @@ def remembered_source(path: Path = STATE_PATH) -> int | str | None:
     return None if value is None else parse_source(value)
 
 
-def remember_source(source: int | str, path: Path = STATE_PATH) -> None:
+def _load_state(path: Path) -> dict:
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(state, dict):
-            state = {}
     except (OSError, ValueError):
-        state = {}
-    state["camera"] = source
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def _save_state(state: dict, path: Path) -> None:
     with contextlib.suppress(OSError):  # remembering is best effort
         path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+def remember_source(source: int | str, path: Path = STATE_PATH) -> None:
+    state = _load_state(path)
+    state["camera"] = source
+    _save_state(state, path)
+
+
+def remembered_mirror(source: int | str, path: Path = STATE_PATH) -> bool | None:
+    """Per-camera mirror setting chosen with the M key (None = use config.json)."""
+    value = (_load_state(path).get("mirror") or {}).get(str(source))
+    return value if isinstance(value, bool) else None
+
+
+def remember_mirror(source: int | str, mirror: bool, path: Path = STATE_PATH) -> None:
+    state = _load_state(path)
+    if not isinstance(state.get("mirror"), dict):
+        state["mirror"] = {}
+    state["mirror"][str(source)] = mirror
+    _save_state(state, path)
 
 
 # ---------------------------------------------------------------- live camera
@@ -209,7 +230,7 @@ class LiveCamera:
 
     def __init__(self, width: int, height: int, phone_cfg: dict | None = None,
                  opener=open_camera, state_path: Path | None = STATE_PATH,
-                 thumb_grabber=None):
+                 thumb_grabber=None, mirror: bool = True):
         self.width, self.height, self.phone_cfg = width, height, phone_cfg
         self._open = opener
         self._grab = thumb_grabber or (lambda s: grab_frame(s, width, height))
@@ -220,6 +241,10 @@ class LiveCamera:
         self.thumbs: dict = {}               # source -> frame (for the picker)
         self.thumbs_loading: set = set()
         self.last_frame: np.ndarray | None = None
+        # Mirror = flip the image before detection, so MediaPipe sees a selfie view and the
+        # Left/Right labels match the user's hands. Cameras that already mirror need False.
+        self.mirror_default = mirror
+        self.mirror = mirror
 
         self._cond = threading.Condition()
         self._requests: deque = deque()
@@ -269,6 +294,7 @@ class LiveCamera:
             with self._cond:
                 if cap is not None:
                     self.source = source
+                    self.mirror = self._mirror_for(source)
                     self._frame, self._last_small, self._static_since = None, None, None
                 self._pending = None
                 self._results.append((source, cap is not None, err, remember))
@@ -387,6 +413,25 @@ class LiveCamera:
 
     def is_frozen(self, now: float) -> bool:
         return self.source != PHONE and self.static_for(now) >= self.STATIC_AFTER
+
+    # --- mirror (left/right)
+    def _mirror_for(self, source) -> bool:
+        saved = remembered_mirror(source, self._state_path) if self._state_path else None
+        return self.mirror_default if saved is None else saved
+
+    def toggle_mirror(self) -> bool:
+        """Swap left and right for the current camera (remembered per camera)."""
+        self.mirror = not self.mirror
+        if self.source is not None and self._state_path is not None:
+            remember_mirror(self.source, self.mirror, self._state_path)
+        return self.mirror
+
+    @property
+    def needs_flip(self) -> bool:
+        """Flip this frame? The phone's QR placeholder is drawn for a flipped image."""
+        if self.source == PHONE and not getattr(self.cap, "connected", True):
+            return True
+        return self.mirror
 
     # --- labels
     def label_for(self, source) -> str:

@@ -65,6 +65,7 @@ class Stats:
     size: tuple[int, int] = (0, 0)
     modes: list[str] = field(default_factory=list)   # e.g. ["REC"], ["REPLAY"], ["DRY RUN"]
     warning: str = ""      # shown under the video (e.g. frozen camera image)
+    swapped: bool = False  # left/right swapped for this camera (M key)
 
 
 # ------------------------------------------------------------------- primitives
@@ -267,8 +268,8 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
                0.38, DIM)
     # Mode badges (REC / REPLAY / DRY RUN) next to the armed state.
     bx = 32 + cv2.getTextSize("DISARMED", FONT, 0.7, 2)[0][0] + 14
-    for mode in stats.modes:
-        mcol = {"REC": RED, "REPLAY": CYAN}.get(mode, ORANGE)
+    for mode in stats.modes + (["L/R SWAPPED"] if stats.swapped else []):
+        mcol = {"REC": RED, "REPLAY": CYAN, "L/R SWAPPED": YELLOW}.get(mode, ORANGE)
         (tw, _), _ = cv2.getTextSize(mode, FONT, 0.4, 1)
         cv2.rectangle(p, (bx, 12), (bx + tw + 10, 30), mcol, 1, cv2.LINE_AA)
         text(p, mode, (bx + 5, 26), 0.4, mcol)
@@ -289,7 +290,7 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
         text(p, _clip(msg, 44), (78, y), 0.4, ecol)
         y += 17
 
-    text(p, "q quit  a arm  c camera  t top  r reload  i idx  p panel",
+    text(p, "q quit a arm c camera m L/R t top r reload i idx p panel",
          (12, height - 9), 0.36, FAINT)
     return p
 

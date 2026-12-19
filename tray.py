@@ -31,10 +31,11 @@ def _icon_image(armed: bool):
 
 
 class Tray:
-    """Tray icon. Menu actions arrive in `commands`: "arm", "window", "quit" or
-    ("camera", source)."""
+    """Tray icon. Menu actions arrive in `commands`: "arm", "window", "mirror", "quit"
+    or ("camera", source)."""
 
-    def __init__(self, is_armed, is_window_visible, cameras=None, current_camera=None):
+    def __init__(self, is_armed, is_window_visible, cameras=None, current_camera=None,
+                 is_swapped=None):
         import pystray  # optional dependency: imported only when the tray is used
 
         self._pystray = pystray
@@ -43,6 +44,7 @@ class Tray:
         self._is_window_visible = is_window_visible
         self._cameras = cameras or (lambda: [])          # -> [(source, label), ...]
         self._current_camera = current_camera or (lambda: None)
+        self._is_swapped = is_swapped or (lambda: False)
         self._shown: tuple | None = None
         self._armed_shown: bool | None = None
         menu = pystray.Menu(
@@ -51,6 +53,8 @@ class Tray:
             pystray.MenuItem("Show window", lambda: self.commands.put("window"),
                              checked=lambda _item: is_window_visible(), default=True),
             pystray.MenuItem("Camera", pystray.Menu(self._camera_items)),
+            pystray.MenuItem("Swap left/right", lambda: self.commands.put("mirror"),
+                             checked=lambda _item: self._is_swapped()),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", lambda: self.commands.put("quit")),
         )
@@ -81,7 +85,7 @@ class Tray:
             self._armed_shown = armed
             self._icon.icon = _icon_image(armed)
             self._icon.title = f"gesturedesk - {'ARMED' if armed else 'disarmed'}"
-        state = (armed, self._is_window_visible(), self._current_camera(),
+        state = (armed, self._is_window_visible(), self._current_camera(), self._is_swapped(),
                  tuple(self._cameras()))
         if state != self._shown:
             self._shown = state

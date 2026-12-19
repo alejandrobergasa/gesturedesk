@@ -191,3 +191,48 @@ def test_draw_picker_renders_every_state():
                hud.PickerEntry("phone", "Phone (browser)")]
     rects = hud.draw_picker(canvas, entries, selected=1, message="Camera not changed")
     assert len(rects) == 3 and canvas.any()
+
+
+def test_swap_left_right_is_remembered_per_camera(tmp_path):
+    live, _ = make_live(tmp_path)
+    try:
+        live.open(0)
+        assert live.mirror and live.needs_flip           # default: flip (selfie view)
+        assert live.toggle_mirror() is False             # M: this camera already mirrors
+        assert not live.needs_flip
+        live.switch(1)
+        wait_poll(live)
+        assert live.mirror                               # camera 1 keeps the default
+        live.switch(0)
+        wait_poll(live)
+        assert live.mirror is False                      # camera 0 remembered its swap
+        assert cameras.remembered_mirror(0, tmp_path / "state.json") is False
+        assert cameras.remembered_mirror(1, tmp_path / "state.json") is None
+    finally:
+        live.release()
+
+
+def test_config_mirror_default(tmp_path):
+    live = cameras.LiveCamera(64, 48, opener=lambda s, *a: FakeCap(s), mirror=False,
+                              state_path=tmp_path / "state.json")
+    try:
+        live.open(0)
+        assert live.mirror is False
+    finally:
+        live.release()
+
+
+def test_phone_placeholder_is_always_flipped(tmp_path):
+    class Phone(FakeCap):
+        connected = False
+
+    live = cameras.LiveCamera(64, 48, opener=lambda s, *a: Phone(s),
+                              state_path=tmp_path / "state.json")
+    try:
+        live.open(cameras.PHONE)
+        live.toggle_mirror()
+        assert live.needs_flip          # QR placeholder still readable
+        live.cap.connected = True
+        assert not live.needs_flip      # real phone frames follow the swap
+    finally:
+        live.release()

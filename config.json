@@ -7,24 +7,25 @@
   "start_armed": false,
   "always_on_top": true,
   "tray": true,
+  "mirror": true,
   "auto_disarm_seconds": 300,
 
-  "hold_seconds": 0.6,
-  "cooldown_seconds": 0.8,
-  "debounce_seconds": 0.08,
+  "hold_seconds": 0.3,
+  "cooldown_seconds": 0.4,
+  "debounce_seconds": 0.05,
   "lost_hand_grace_seconds": 0.3,
 
   "active_zone": { "max_y": 0.8, "min_hand_size": 0.07 },
 
-  "arm_toggle": { "gesture": "rock", "hand": "any", "hold_seconds": 1.2 },
+  "arm_toggle": { "gesture": "rock", "hand": "any", "hold_seconds": 0.8 },
 
   "bindings": [
-    { "gesture": "point",       "hand": "Right", "action": { "type": "key", "key": "media_volume_up" }, "label": "Volume up",   "repeat_seconds": 0.12, "hold_seconds": 0.4 },
-    { "gesture": "point",       "hand": "Left",  "action": { "type": "key", "key": "media_volume_down" }, "label": "Volume down", "repeat_seconds": 0.12, "hold_seconds": 0.4 },
+    { "gesture": "point",       "hand": "Right", "action": { "type": "key", "key": "media_volume_up" }, "label": "Volume up",   "repeat_seconds": 0.1, "hold_seconds": 0.25 },
+    { "gesture": "point",       "hand": "Left",  "action": { "type": "key", "key": "media_volume_down" }, "label": "Volume down", "repeat_seconds": 0.1, "hold_seconds": 0.25 },
     { "gesture": "call",        "hand": "any",   "action": { "type": "key", "key": "media_volume_mute" }, "label": "Mute" },
 
-    { "gesture": "victory",     "hand": "Right", "action": { "type": "hotkey", "keys": ["ctrl", "tab"] }, "label": "Next tab",          "repeat_seconds": 0.7 },
-    { "gesture": "victory",     "hand": "Left",  "action": { "type": "hotkey", "keys": ["ctrl", "shift", "tab"] }, "label": "Previous tab", "repeat_seconds": 0.7 },
+    { "gesture": "victory",     "hand": "Right", "action": { "type": "hotkey", "keys": ["ctrl", "tab"] }, "label": "Next tab",          "repeat_seconds": 0.5 },
+    { "gesture": "victory",     "hand": "Left",  "action": { "type": "hotkey", "keys": ["ctrl", "shift", "tab"] }, "label": "Previous tab", "repeat_seconds": 0.5 },
 
     { "gesture": "thumbs_up",   "hand": "any",   "action": { "type": "key", "key": "media_play_pause" }, "label": "Play / pause" },
     { "gesture": "three",       "hand": "Right", "action": { "type": "key", "key": "media_next" }, "label": "Next track" },
