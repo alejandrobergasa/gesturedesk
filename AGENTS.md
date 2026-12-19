@@ -57,6 +57,14 @@ usuario trabaja: volumen, cambiar de pestaña, multimedia, capturas, atajos, com
   Verificado con cliente Python y con la página real en Edge headless + cámara falsa (~28 fps);
   **aún no probado con el iPhone real**.
 
+## Flujo de git (delegado al agente)
+
+El usuario delega commits, ramas y PRs al agente. Una rama por cambio (`feat/…`, `fix/…`,
+`docs/…`), mensajes estilo conventional commits en español, PR con `gh pr create`, merge squash
+cuando esté verificado (`gh pr merge --squash --delete-branch`) y volver a `main` actualizado.
+Nunca commitear `certs/`, `models/`, `.venv/`. Preguntar antes de force-push a `main` o reescribir
+historia.
+
 ## Ejecutar
 
 ```
@@ -72,7 +80,7 @@ Si el venv no existe o se movió la carpeta: `py -3.11 -m venv .venv` y
   válidas). **Aún no probado con la webcam real del usuario**: los umbrales de `finger_states`
   (1.45, 145°, 150°, pinch 0.35) pueden necesitar ajuste. La etiqueta `[01100]` del HUD muestra
   qué dedos cree ver.
-- Repo git inicializado, **sin commits** todavía. Sin remoto en GitHub.
+- Publicado en GitHub (público): `git@github.com:alejandrobergasa/gesturedesk.git`.
 - La carpeta se llamaba `camera-effects`; se renombra a `gesturedesk`.
 
 ## Pendiente / ideas
@@ -81,7 +89,7 @@ Si el venv no existe o se movió la carpeta: `py -3.11 -m venv .venv` y
 - [ ] Probar con cámara real y ajustar umbrales.
 - [ ] Probar `--camera phone` con el iPhone real (aviso de cert en Safari, latencia, espejo L/R).
 - [ ] Opcional: modo en que el móvil ejecuta MediaPipe JS y envía solo landmarks.
-- [ ] Primer commit y publicar en GitHub.
+- [x] Primer commit y publicar en GitHub.
 - [ ] GIF de demo para el README.
 - [ ] Gestos continuos: volumen proporcional a la distancia pulgar-índice (pinch), scroll moviendo la mano.
 - [ ] Gestos dinámicos (swipe izquierda/derecha para cambiar pestaña).
