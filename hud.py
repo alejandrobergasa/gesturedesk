@@ -38,7 +38,7 @@ HAND_NAMES = {"Right": "RIGHT", "Left": "LEFT"}
 @dataclass
 class HoldInfo:
     """Firing state of a hand's current gesture (filled in by App.update)."""
-    status: str = "none"   # none|unbound|disarmed|toggle|holding|cooldown|fired|repeating
+    status: str = "none"   # none|ignored|unbound|disarmed|toggle|holding|cooldown|fired|repeating
     progress: float = 0.0
     held: float = 0.0
     need: float = 0.0
@@ -54,6 +54,7 @@ class HandView:
     analysis: g.HandAnalysis
     info: HoldInfo
     lm_img: list
+    size: float = 0.0      # wrist to middle-finger base, in frame heights
 
 
 @dataclass
@@ -106,12 +107,18 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
     for hv in hands:
         pts = [(int(p.x * w), int(p.y * h)) for p in hv.lm_img]
         a = hv.analysis
+        ignored = hv.info.status == "ignored"
 
-        # Skeleton coloured by finger.
+        # Skeleton coloured by finger (grey if the hand is ignored).
         for i0, i1 in g.HAND_CONNECTIONS:
             finger = next((i for i, f in enumerate(g.FINGERS) if i1 in f), None)
             col = FINGER_COLORS[finger] if finger is not None else (200, 200, 200)
-            cv2.line(frame, pts[i0], pts[i1], col, 2, cv2.LINE_AA)
+            cv2.line(frame, pts[i0], pts[i1], DIM if ignored else col, 2, cv2.LINE_AA)
+        if ignored:
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            text(frame, f"{'R' if hv.hand == 'Right' else 'L'}: ignored ({hv.info.action})",
+                 (max(min(xs) - 10, 2), max(min(ys) - 10, 12)), 0.42, DIM, outline=True)
+            continue
         for x, y in pts:
             cv2.circle(frame, (x, y), 3, (255, 255, 255), -1, cv2.LINE_AA)
         for i, f in enumerate(g.FINGERS):
@@ -148,6 +155,20 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
             bar(frame, x0, y1 + 3 if ly < y0 else y0 - 4, x1 - x0, 3, hv.info.progress, pcol, (60, 60, 60))
 
 
+def draw_zone(frame, zone: dict) -> None:
+    """Shade the strip below active_zone.max_y, where hands are ignored."""
+    max_y = zone.get("max_y", 1.0)
+    if max_y >= 1.0:
+        return
+    h, w = frame.shape[:2]
+    y = int(max_y * h)
+    shade = frame[y:].copy()
+    shade[:] = (30, 30, 30)
+    frame[y:] = cv2.addWeighted(frame[y:], 0.55, shade, 0.45, 0)
+    cv2.line(frame, (0, y), (w, y), ORANGE, 1, cv2.LINE_AA)
+    text(frame, "hands below this line are ignored", (8, y + 16), 0.4, ORANGE, outline=True)
+
+
 # ------------------------------------------------------------------- panel
 
 _STATUS_STYLE = {
@@ -179,7 +200,9 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
         text_right(p, f"seeing: {info.raw or '-'}", x0 + w - 10, y0 + 44, 0.38, ORANGE)
 
     # Action and progress.
-    if info.status == "none":
+    if info.status == "ignored":
+        line, lcol = f"ignored: {info.action}", ORANGE
+    elif info.status == "none":
         line, lcol = "no gesture recognised", DIM
     elif info.status == "unbound":
         line, lcol = "gesture has no action bound", DIM
@@ -221,7 +244,8 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
     pinching = a.pinch_ratio < g.PINCH_RATIO
     text(p, f"pinch {a.pinch_ratio:.2f} (<{g.PINCH_RATIO})", (tx, y0 + 163), 0.4,
          GREEN if pinching else DIM)
-    text(p, f"thumb: {a.thumb_dir}", (tx + 190, y0 + 163), 0.4, DIM)
+    text(p, f"thumb: {a.thumb_dir}", (tx + 175, y0 + 163), 0.4, DIM)
+    text(p, f"size {hv.size:.2f}", (tx + 280, y0 + 163), 0.4, DIM)
 
 
 def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndarray:
@@ -267,6 +291,7 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
 def render(frame, app, hands: list[HandView], stats: Stats,
            show_indices: bool = False, show_panel: bool = True) -> np.ndarray:
     """Return the full canvas to display (the frame is annotated in place)."""
+    draw_zone(frame, app.cfg.get("active_zone") or {})
     draw_overlay(frame, hands, show_indices)
     fh, fw = frame.shape[:2]
     height = max(fh, MIN_H) if show_panel else fh + 40
