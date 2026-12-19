@@ -32,6 +32,7 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 |---|---|
 | `main.py` | Frame sources `camera_frames()` / `replay_frames()` yield `(frame, detected, det_ms, now)` → `process_hands()` → `App.update` (debounce, arming, hold, cooldown, repeat) → HUD. `--record`, `--replay` (recording clock, always dry run, summary), `--dry-run` |
 | `gestures.py` | `analyze()` → `HandAnalysis` (gesture, finger states, per-finger metrics, pinch, thumb direction); thresholds as constants (`THUMB_FAR_RATIO`, …); `finger_states()` uses 3D world landmarks (PIP angle + distance to wrist; thumb relative to palm width); `classify()` → gesture name |
+| `settings.py` | `load_config()` + `validate()`: every problem reported with its location (`bindings[3].action.keys[1]`); startup exits on errors, reload (`r`) keeps the previous config |
 | `actions.py` | `run_action()` / `describe_action()`: types `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
 | `config.json` | Camera, timings, arm gesture and `bindings` gesture+hand → action (optional `label`) |
 | `hud.py` | UI: annotated video + side panel (`render()`), `HoldInfo`/`HandView`/`Stats`. Hershey fonts are ASCII-only (`_ascii` strips accents) |

@@ -117,6 +117,9 @@ _TABLE = {
     (True, True, False, False, False): "L",
 }
 
+# Every gesture name analyze() can return (used to validate config.json).
+GESTURES = frozenset(_TABLE.values()) | {"ok", "pinch", "thumbs_up", "thumbs_down"}
+
 
 def analyze(lm_world, lm_img) -> HandAnalysis:
     """Full analysis of one hand: gesture, finger states and metrics for the HUD."""
