@@ -317,7 +317,8 @@ def camera_frames(live: cameras.LiveCamera, landmarker):
             lost_since = 0.0
             frame = fit_frame(frame, live.width, live.height)
             live.note_frame(frame, now)
-            frame = cv2.flip(frame, 1)  # mirror: MediaPipe expects a selfie-style image
+            if live.needs_flip:  # MediaPipe expects a selfie-style (mirrored) image
+                frame = cv2.flip(frame, 1)
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
             ts = int((time.monotonic() - t0) * 1000)
@@ -416,7 +417,7 @@ def main() -> int:
             return 1
         cameras.silence_opencv()
         live = cameras.LiveCamera(
-            width, height, cfg.get("phone"),
+            width, height, cfg.get("phone"), mirror=cfg.get("mirror", True),
             thumb_grabber=lambda s: _flipped(cameras.grab_frame(s, width, height)))
         live.names = cameras.camera_names()
         # --camera wins; otherwise the camera last picked in the window, then config.json.
@@ -474,6 +475,11 @@ def main() -> int:
         current = next((i for i, c in enumerate(cams) if c.source == live.source), 0)
         picker = {"cams": cams, "sel": current, "rects": [], "msg": ""}
 
+    def swap_hands() -> None:
+        mirrored = live.toggle_mirror()
+        app.holds.clear()  # the hands just swapped labels: start their holds again
+        app.notify(f"Left/right {'normal' if mirrored else 'swapped'} for {live.label} (M)")
+
     def choose_camera(source) -> None:
         nonlocal picker
         if live is None:
@@ -504,6 +510,7 @@ def main() -> int:
                           cameras.list_sources(names=live.names, extra=live.source, probe=False)]
                          if live else [])
             tray = Tray(lambda: app.armed, lambda: window_open,
+                        is_swapped=lambda: bool(live) and not live.mirror,
                         cameras=lambda: tray_cams,
                         current_camera=lambda: live.source if live else None)
         except Exception as e:  # noqa: BLE001 - the tray is optional
@@ -550,6 +557,7 @@ def main() -> int:
                     elif picker:
                         picker["msg"] = msg
                 stats.source = live.label
+                stats.swapped = not live.mirror
                 stats.warning = ""
                 if live.is_frozen(now):
                     stats.warning = (f"The image from {live.label} is frozen - is its app "
@@ -567,6 +575,8 @@ def main() -> int:
                         open_window()
                     elif cmd == "quit":
                         quit_requested = True
+                    elif cmd == "mirror" and live is not None:
+                        swap_hands()
                     elif isinstance(cmd, tuple) and cmd[0] == "camera":
                         choose_camera(cmd[1])
                 tray.refresh()
@@ -617,6 +627,8 @@ def main() -> int:
                     break
                 if key == ord("c") and not picker:
                     open_picker()
+                elif key == ord("m") and live is not None:
+                    swap_hands()
                 elif key == ord("a"):
                     app.set_armed(not app.armed)
                 elif key == ord("i"):

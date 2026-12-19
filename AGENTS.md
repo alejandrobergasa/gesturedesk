@@ -47,10 +47,11 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 
 ## Design decisions (do not break)
 
-- **Used while working → avoid false positives**: starts DISARMED; holding `rock` for 1.2 s
-  arms/disarms; each gesture must be held `hold_seconds` (0.6 s) before firing; global cooldown;
+- **Used while working → avoid false positives**: starts DISARMED; holding `rock` for 0.8 s
+  arms/disarms; each gesture must be held `hold_seconds` (0.3 s, user asked for faster
+  gestures) before firing; global cooldown;
   optional `repeat_seconds` for continuous actions (volume).
-- **Stability**: a raw gesture must persist `debounce_seconds` (0.08 s) to become stable; hands
+- **Stability**: a raw gesture must persist `debounce_seconds` (0.05 s) to become stable; hands
   lost for less than `lost_hand_grace_seconds` (0.3 s) keep their hold state.
 - **Active zone** (`active_zone.max_y`, `min_hand_size`): `main.ignore_reason()` drops hands low in
   the frame (keyboard) or too small (background) before `App.update`; they are still analysed and
@@ -69,7 +70,10 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
   the canvas, tiles hit-tested on mouse clicks (`cv2.setMouseCallback`). Source priority:
   `--camera` > `state.json` > `camera_index`; if nothing opens the window starts on the picker
   and `camera_frames` yields "no image" frames so the UI stays responsive.
-- Window keys: `c` camera picker, `q`/Esc quit, `a` arm, `t` always on top, `r` reload config, `i` landmark
+- **Left/right swap** (`m`, tray): `LiveCamera.mirror` decides whether the frame is flipped
+  before detection; remembered per camera in `state.json`, default `mirror` in config. The
+  phone's QR placeholder is always flipped (`needs_flip`) so it stays scannable.
+- Window keys: `c` camera picker, `m` swap left/right, `q`/Esc quit, `a` arm, `t` always on top, `r` reload config, `i` landmark
   indices, `p` panel. `--no-preview` for headless mode.
 - Video source: `camera_index` (config) or `--camera` accepts an index (DirectShow on Windows) or
   a URL (`CAP_FFMPEG`, buffer 1, reconnects after 2 s without frames). Every frame is fitted to
