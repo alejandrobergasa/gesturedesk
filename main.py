@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-import urllib.request
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +33,7 @@ from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
 import hud
+import model
 import settings
 from actions import describe_action, run_action
 from gestures import analyze
@@ -42,18 +42,30 @@ from recording import DetectedHand, Recorder, load_recording
 
 ROOT = Path(__file__).parent
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
-MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
-             "hand_landmarker/float16/latest/hand_landmarker.task")
 CONFIG_PATH = ROOT / "config.json"
 WINDOW = "gesturedesk"
 
 
-def ensure_model() -> None:
-    if MODEL_PATH.exists():
-        return
-    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    print("Downloading hand model (~8 MB)...")
-    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+def create_landmarker(cfg: dict):
+    """Create the hand detector, downloading the model and recovering from a
+    corrupt file (one automatic re-download). Raises model.ModelError."""
+    options = vision.HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
+        running_mode=vision.RunningMode.VIDEO,
+        num_hands=cfg.get("max_hands", 2),
+        min_hand_detection_confidence=0.6,
+        min_hand_presence_confidence=0.5,
+        min_tracking_confidence=0.5,
+    )
+    for attempt in (1, 2):
+        model.ensure_model(MODEL_PATH)
+        try:
+            return vision.HandLandmarker.create_from_options(options)
+        except RuntimeError as e:
+            if attempt == 2:
+                raise model.ModelError(f"the hand model cannot be loaded: {e}") from e
+            print("The hand model could not be loaded, downloading it again...")
+            MODEL_PATH.unlink(missing_ok=True)
 
 
 def load_config() -> dict:
@@ -372,16 +384,13 @@ def main() -> int:
         source_label = "replay"
         frames = replay_frames(rec_frames, width, height, realtime=preview)
     else:
-        ensure_model()
-        options = vision.HandLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
-            running_mode=vision.RunningMode.VIDEO,
-            num_hands=cfg.get("max_hands", 2),
-            min_hand_detection_confidence=0.6,
-            min_hand_presence_confidence=0.5,
-            min_tracking_confidence=0.5,
-        )
-        landmarker = vision.HandLandmarker.create_from_options(options)
+        try:
+            landmarker = create_landmarker(cfg)
+        except model.ModelError as e:
+            print(f"Error: {e}")
+            print(f"Check your internet connection, or download {model.MODEL_URL}")
+            print(f"manually and save it as {MODEL_PATH}")
+            return 1
         source = parse_source(args.camera if args.camera is not None else cfg.get("camera_index", 0))
         cap = open_camera(source, width, height, cfg.get("phone"))
         if not cap.isOpened():
