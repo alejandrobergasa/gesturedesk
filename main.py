@@ -11,6 +11,8 @@ Uso:
 Teclas (con la ventana enfocada):
     q / Esc  salir          a  armar/desarmar
     t        siempre encima  r  recargar config.json
+    i        números de los 21 landmarks
+    p        mostrar/ocultar el panel de diagnóstico
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import json
 import sys
 import time
 import urllib.request
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,8 +30,10 @@ import mediapipe as mp
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
-from actions import run_action
-from gestures import FINGERS, HAND_CONNECTIONS, classify
+import hud
+from actions import describe_action, run_action
+from gestures import analyze
+from hud import HandView, HoldInfo, Stats
 
 ROOT = Path(__file__).parent
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
@@ -36,9 +41,6 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/latest/hand_landmarker.task")
 CONFIG_PATH = ROOT / "config.json"
 WINDOW = "Gestos"
-
-# Colores BGR por dedo
-FINGER_COLORS = [(0, 170, 255), (80, 220, 80), (255, 180, 0), (220, 80, 220), (80, 80, 255)]
 
 
 def ensure_model() -> None:
@@ -69,8 +71,8 @@ class App:
     armed: bool = False
     holds: dict = field(default_factory=dict)  # "Left"/"Right" -> HoldState
     last_fire: float = 0.0
-    last_msg: str = ""
     last_msg_t: float = 0.0
+    events: deque = field(default_factory=lambda: deque(maxlen=20))  # (hora, msg, tipo)
 
     def find_binding(self, gesture: str, hand: str) -> dict | None:
         for b in self.cfg.get("bindings", []):
@@ -82,31 +84,41 @@ class App:
         t = self.cfg.get("arm_toggle")
         return bool(t) and t["gesture"] == gesture and t.get("hand", "any") in ("any", hand)
 
-    def notify(self, msg: str) -> None:
-        print(f"[{time.strftime('%H:%M:%S')}] {msg}")
-        self.last_msg, self.last_msg_t = msg, time.time()
+    def notify(self, msg: str, kind: str = "info") -> None:
+        stamp = time.strftime("%H:%M:%S")
+        print(f"[{stamp}] {msg}")
+        self.events.append((stamp, msg, kind))
+        self.last_msg_t = time.time()
 
-    def update(self, hand: str, gesture: str | None, now: float) -> float:
-        """Actualiza el estado de la mano; devuelve progreso 0..1 del gesto actual."""
+    def set_armed(self, armed: bool) -> None:
+        self.armed = armed
+        self.notify("ARMADO" if armed else "DESARMADO", "arm")
+
+    def update(self, hand: str, gesture: str | None, now: float) -> HoldInfo:
+        """Actualiza el estado de la mano y devuelve qué está pasando con su gesto."""
         st = self.holds.setdefault(hand, HoldState())
         if gesture != st.gesture:
             st.gesture, st.since, st.fired = gesture, now, False
         if gesture is None:
-            return 0.0
+            return HoldInfo("none")
 
         held = now - st.since
         if self.is_toggle(gesture, hand):
             need = self.cfg["arm_toggle"].get("hold_seconds", 1.2)
+            label = "desarmar" if self.armed else "armar"
             if not st.fired and held >= need:
                 st.fired = True
-                self.armed = not self.armed
-                self.notify("ARMADO" if self.armed else "DESARMADO")
-            return min(held / need, 1.0)
+                self.set_armed(not self.armed)
+            status = "fired" if st.fired else "toggle"
+            return HoldInfo(status, min(held / need, 1.0), held, need, label)
 
         binding = self.find_binding(gesture, hand)
-        if binding is None or not self.armed:
-            return 0.0
+        if binding is None:
+            return HoldInfo("unbound", held=held)
+        label = binding.get("label") or describe_action(binding["action"])
         need = binding.get("hold_seconds", self.cfg.get("hold_seconds", 0.6))
+        if not self.armed:
+            return HoldInfo("disarmed", 0.0, held, need, label)
         repeat = binding.get("repeat_seconds")
 
         if not st.fired:
@@ -117,36 +129,26 @@ class App:
         elif repeat and now - st.fired_at >= repeat:
             self.fire(binding, hand, gesture, now)
             st.fired_at = now
-        return min(held / need, 1.0)
+
+        if st.fired:
+            status = "repeating" if repeat else "fired"
+        else:
+            status = "cooldown" if held >= need else "holding"
+        return HoldInfo(status, min(held / need, 1.0), held, need, label)
 
     def fire(self, binding: dict, hand: str, gesture: str, now: float) -> None:
         self.last_fire = now
+        side = "der" if hand == "Right" else "izq"
         try:
             desc = run_action(binding["action"])
-            self.notify(f"{gesture} ({hand}) -> {desc}")
+            self.notify(f"{gesture} ({side}) -> {binding.get('label') or desc}", "action")
         except Exception as e:  # noqa: BLE001 - mostrar cualquier error de acción
-            self.notify(f"Error en acción {gesture}: {e}")
+            self.notify(f"Error en {gesture}: {e}", "error")
 
     def forget_missing(self, present: set[str]) -> None:
         for h in list(self.holds):
             if h not in present:
                 del self.holds[h]
-
-
-def draw_hand(frame, lm_img, states, color_tip_on=(255, 255, 255)) -> None:
-    h, w = frame.shape[:2]
-    pts = [(int(p.x * w), int(p.y * h)) for p in lm_img]
-    for a, b in HAND_CONNECTIONS:
-        finger = next((i for i, f in enumerate(FINGERS) if b in f), None)
-        color = FINGER_COLORS[finger] if finger is not None else (200, 200, 200)
-        cv2.line(frame, pts[a], pts[b], color, 2, cv2.LINE_AA)
-    for i, (x, y) in enumerate(pts):
-        cv2.circle(frame, (x, y), 3, (255, 255, 255), -1, cv2.LINE_AA)
-    for i, f in enumerate(FINGERS):
-        x, y = pts[f[3]]
-        if states[i]:
-            cv2.circle(frame, (x, y), 9, FINGER_COLORS[i], -1, cv2.LINE_AA)
-        cv2.circle(frame, (x, y), 9, color_tip_on, 1, cv2.LINE_AA)
 
 
 def parse_source(value) -> int | str:
@@ -211,11 +213,6 @@ def fit_frame(frame, width: int, height: int):
                               cv2.BORDER_CONSTANT, value=(0, 0, 0))
 
 
-def put_text(frame, text, org, scale=0.6, color=(255, 255, 255), thick=1) -> None:
-    cv2.putText(frame, text, org, cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), thick + 3, cv2.LINE_AA)
-    cv2.putText(frame, text, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="Control por gestos con la webcam")
     parser.add_argument("--no-preview", action="store_true", help="no mostrar ventana")
@@ -255,9 +252,10 @@ def main() -> int:
 
     preview = not args.no_preview
     on_top = cfg.get("always_on_top", True)
+    show_panel, show_indices = True, False
+    canvas_size = None
     if preview:
-        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(WINDOW, cfg.get("width", 640), cfg.get("height", 480))
+        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
 
     toggle = cfg.get("arm_toggle", {}).get("gesture", "?")
@@ -268,6 +266,7 @@ def main() -> int:
     last_ts = -1
     fps, fps_t, fps_n = 0.0, time.monotonic(), 0
     lost_since = 0.0
+    stats = Stats(source=str(source), size=(width, height))
 
     try:
         while True:
@@ -293,11 +292,14 @@ def main() -> int:
             if ts <= last_ts:
                 ts = last_ts + 1
             last_ts = ts
+            t_det = time.perf_counter()
             result = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+            det_ms = (time.perf_counter() - t_det) * 1000
+            stats.det_ms = det_ms if not stats.det_ms else 0.9 * stats.det_ms + 0.1 * det_ms
 
             now = time.monotonic()
             present = set()
-            hud = []
+            hands: list[HandView] = []
             for lm_img, lm_world, handed in zip(result.hand_landmarks,
                                                 result.hand_world_landmarks,
                                                 result.handedness):
@@ -305,47 +307,31 @@ def main() -> int:
                 if hand in present:  # dos manos con la misma etiqueta: ignora la segunda
                     continue
                 present.add(hand)
-                gesture, states = classify(lm_world, lm_img)
-                progress = app.update(hand, gesture, now)
-                hud.append((hand, gesture, states, progress, lm_img))
-                if preview:
-                    draw_hand(frame, lm_img, states)
+                analysis = analyze(lm_world, lm_img)
+                info = app.update(hand, analysis.gesture, now)
+                hands.append(HandView(hand, handed[0].score, analysis, info, lm_img))
             app.forget_missing(present)
 
             fps_n += 1
             if now - fps_t >= 0.5:
                 fps, fps_t, fps_n = fps_n / (now - fps_t), now, 0
+                stats.fps = fps
 
             if preview:
-                h, w = frame.shape[:2]
-                status_col = (60, 200, 60) if app.armed else (60, 60, 220)
-                cv2.rectangle(frame, (0, 0), (w, 30), (30, 30, 30), -1)
-                cv2.circle(frame, (15, 15), 7, status_col, -1)
-                put_text(frame, "ARMADO" if app.armed else "DESARMADO", (28, 21), 0.55, status_col, 2)
-                put_text(frame, f"{fps:4.1f} fps", (w - 95, 21), 0.55)
-
-                for hand, gesture, states, progress, lm_img in hud:
-                    wx = int(lm_img[0].x * w)
-                    wy = min(int(lm_img[0].y * h) + 30, h - 25)
-                    fingers = "".join("1" if s else "0" for s in states)
-                    label = f"{'Der' if hand == 'Right' else 'Izq'}: {gesture or '-'} [{fingers}]"
-                    put_text(frame, label, (max(wx - 80, 5), wy), 0.55)
-                    if progress > 0:
-                        x0, y0 = max(wx - 80, 5), wy + 8
-                        cv2.rectangle(frame, (x0, y0), (x0 + 120, y0 + 7), (80, 80, 80), -1)
-                        cv2.rectangle(frame, (x0, y0), (x0 + int(120 * progress), y0 + 7),
-                                      (0, 220, 255) if progress < 1 else (60, 220, 60), -1)
-
-                if app.last_msg and time.time() - app.last_msg_t < 2.5:
-                    put_text(frame, app.last_msg, (10, h - 12), 0.6, (0, 255, 255), 2)
-
-                cv2.imshow(WINDOW, frame)
+                canvas = hud.render(frame, app, hands, stats, show_indices, show_panel)
+                if canvas.shape[:2] != canvas_size:
+                    canvas_size = canvas.shape[:2]
+                    cv2.resizeWindow(WINDOW, canvas.shape[1], canvas.shape[0])
+                cv2.imshow(WINDOW, canvas)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
                     break
                 if key == ord("a"):
-                    app.armed = not app.armed
-                    app.notify("ARMADO" if app.armed else "DESARMADO")
+                    app.set_armed(not app.armed)
+                elif key == ord("i"):
+                    show_indices = not show_indices
+                elif key == ord("p"):
+                    show_panel = not show_panel
                 elif key == ord("t"):
                     on_top = not on_top
                     cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
@@ -354,7 +340,7 @@ def main() -> int:
                         app.cfg = load_config()
                         app.notify("config.json recargado")
                     except Exception as e:  # noqa: BLE001
-                        app.notify(f"Error en config.json: {e}")
+                        app.notify(f"Error en config.json: {e}", "error")
                 if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                     break
     except KeyboardInterrupt:
