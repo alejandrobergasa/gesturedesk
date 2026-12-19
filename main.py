@@ -1,18 +1,18 @@
-"""Control por gestos de la mano con la webcam.
+"""Control your computer with hand gestures through the webcam.
 
-Uso:
-    python main.py              # con ventana de vista previa
-    python main.py --no-preview # sin ventana (Ctrl+C en la terminal para salir)
-    python main.py --list-cameras            # ver qué índice tiene cada cámara
-    python main.py --camera 1                # usar otra cámara (p. ej. el móvil)
-    python main.py --camera http://IP:4747/video   # stream de red (MJPEG/RTSP)
-    python main.py --camera phone            # móvil vía navegador (escanear QR)
+Usage:
+    python main.py                           # with preview window
+    python main.py --no-preview              # headless (Ctrl+C in the terminal to quit)
+    python main.py --list-cameras            # show the index of each camera
+    python main.py --camera 1                # use another camera
+    python main.py --camera http://IP:4747/video   # network stream (MJPEG/RTSP)
+    python main.py --camera phone            # phone through the browser (scan the QR)
 
-Teclas (con la ventana enfocada):
-    q / Esc  salir          a  armar/desarmar
-    t        siempre encima  r  recargar config.json
-    i        números de los 21 landmarks
-    p        mostrar/ocultar el panel de diagnóstico
+Keys (with the window focused):
+    q / Esc  quit            a  arm/disarm
+    t        always on top   r  reload config.json
+    i        numbers of the 21 landmarks
+    p        show/hide the diagnostics panel
 """
 from __future__ import annotations
 
@@ -40,14 +40,14 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/latest/hand_landmarker.task")
 CONFIG_PATH = ROOT / "config.json"
-WINDOW = "Gestos"
+WINDOW = "gesturedesk"
 
 
 def ensure_model() -> None:
     if MODEL_PATH.exists():
         return
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    print("Descargando modelo de manos (~8 MB)...")
+    print("Downloading hand model (~8 MB)...")
     urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
 
 
@@ -58,12 +58,12 @@ def load_config() -> dict:
 
 @dataclass
 class HoldState:
-    """Seguimiento de cuánto tiempo se mantiene un gesto (estable) en una mano."""
-    gesture: str | None = None      # gesto estable (tras el antirrebote)
+    """Tracks how long a (stable) gesture has been held on one hand."""
+    gesture: str | None = None      # stable gesture (after debouncing)
     since: float = 0.0
     fired_at: float = 0.0
     fired: bool = False
-    candidate: str | None = None    # gesto crudo que aspira a sustituir al estable
+    candidate: str | None = None    # raw gesture trying to replace the stable one
     candidate_since: float = 0.0
     last_seen: float = 0.0
 
@@ -75,7 +75,7 @@ class App:
     holds: dict = field(default_factory=dict)  # "Left"/"Right" -> HoldState
     last_fire: float = 0.0
     last_msg_t: float = 0.0
-    events: deque = field(default_factory=lambda: deque(maxlen=20))  # (hora, msg, tipo)
+    events: deque = field(default_factory=lambda: deque(maxlen=20))  # (time, msg, kind)
 
     def find_binding(self, gesture: str, hand: str) -> dict | None:
         for b in self.cfg.get("bindings", []):
@@ -95,11 +95,11 @@ class App:
 
     def set_armed(self, armed: bool) -> None:
         self.armed = armed
-        self.notify("ARMADO" if armed else "DESARMADO", "arm")
+        self.notify("ARMED" if armed else "DISARMED", "arm")
 
     def _debounce(self, st: HoldState, raw: str | None, now: float) -> str | None:
-        """Un gesto nuevo debe verse durante debounce_seconds para volverse estable;
-        así un parpadeo de un frame no reinicia el tiempo de sostener."""
+        """A new gesture must be seen for debounce_seconds before it becomes stable,
+        so a single flickering frame does not reset the hold timer."""
         if raw == st.gesture:
             st.candidate = raw
             return raw
@@ -110,7 +110,7 @@ class App:
         return st.gesture
 
     def update(self, hand: str, raw: str | None, now: float) -> HoldInfo:
-        """Actualiza el estado de la mano y devuelve qué está pasando con su gesto."""
+        """Update the hand's state and report what is happening with its gesture."""
         st = self.holds.setdefault(hand, HoldState())
         st.last_seen = now
         gesture = self._debounce(st, raw, now)
@@ -127,7 +127,7 @@ class App:
         held = now - st.since
         if self.is_toggle(gesture, hand):
             need = self.cfg["arm_toggle"].get("hold_seconds", 1.2)
-            label = "desarmar" if self.armed else "armar"
+            label = "disarm" if self.armed else "arm"
             if not st.fired and held >= need:
                 st.fired = True
                 self.set_armed(not self.armed)
@@ -160,16 +160,16 @@ class App:
 
     def fire(self, binding: dict, hand: str, gesture: str, now: float) -> None:
         self.last_fire = now
-        side = "der" if hand == "Right" else "izq"
+        side = "R" if hand == "Right" else "L"
         try:
             desc = run_action(binding["action"])
             self.notify(f"{gesture} ({side}) -> {binding.get('label') or desc}", "action")
-        except Exception as e:  # noqa: BLE001 - mostrar cualquier error de acción
-            self.notify(f"Error en {gesture}: {e}", "error")
+        except Exception as e:  # noqa: BLE001 - surface any action error
+            self.notify(f"Error in {gesture}: {e}", "error")
 
     def forget_missing(self, present: set[str], now: float) -> None:
-        """Olvida las manos que llevan más de lost_hand_grace_seconds sin verse
-        (MediaPipe pierde la mano algún frame suelto: no reiniciar por eso)."""
+        """Forget hands unseen for more than lost_hand_grace_seconds
+        (MediaPipe drops the odd frame: do not reset because of that)."""
         grace = self.cfg.get("lost_hand_grace_seconds", 0.3)
         for h, st in list(self.holds.items()):
             if h not in present and now - st.last_seen > grace:
@@ -177,7 +177,7 @@ class App:
 
 
 def parse_source(value) -> int | str:
-    """Índice de cámara (0, "1"), "phone" o URL de stream ("http://...", "rtsp://...")."""
+    """Camera index (0, "1"), "phone" or stream URL ("http://...", "rtsp://...")."""
     if isinstance(value, int):
         return value
     value = str(value).strip()
@@ -187,7 +187,7 @@ def parse_source(value) -> int | str:
 def open_camera(source: int | str, width: int, height: int,
                 phone_cfg: dict | None = None) -> cv2.VideoCapture:
     if source == "phone":
-        from phone import PhoneCamera  # import perezoso: solo hace falta en este modo
+        from phone import PhoneCamera  # lazy import: only needed in this mode
         opts = phone_cfg or {}
         return PhoneCamera(port=opts.get("port", 8443), host=opts.get("host"),
                            width=width, height=height)
@@ -198,15 +198,15 @@ def open_camera(source: int | str, width: int, height: int,
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     else:
         cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
-    # Buffer mínimo: preferimos el frame más reciente a procesar frames viejos.
+    # Minimal buffer: we want the newest frame, not a backlog of old ones.
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     return cap
 
 
 def list_cameras(max_index: int = 8) -> None:
-    # Silencia los avisos de OpenCV al probar índices que no existen.
+    # Silence OpenCV warnings while probing indices that do not exist.
     cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
-    print("Buscando cámaras...")
+    print("Looking for cameras...")
     found = 0
     for i in range(max_index):
         cap = open_camera(i, 640, 480)
@@ -217,14 +217,14 @@ def list_cameras(max_index: int = 8) -> None:
             print(f"  [{i}] {w}x{h}")
             found += 1
     if not found:
-        print("  Ninguna.")
+        print("  None found.")
     else:
-        print('Pon el índice en "camera_index" de config.json o usa --camera N.')
-    print("Para usar el móvil sin instalar apps: --camera phone")
+        print('Put the index in "camera_index" in config.json or use --camera N.')
+    print("To use your phone without installing apps: --camera phone")
 
 
 def fit_frame(frame, width: int, height: int):
-    """Escala manteniendo la proporción y rellena con negro hasta width x height."""
+    """Scale keeping the aspect ratio and pad with black up to width x height."""
     fh, fw = frame.shape[:2]
     if (fw, fh) == (width, height):
         return frame
@@ -239,12 +239,12 @@ def fit_frame(frame, width: int, height: int):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Control por gestos con la webcam")
-    parser.add_argument("--no-preview", action="store_true", help="no mostrar ventana")
-    parser.add_argument("--camera", metavar="N|URL",
-                        help="índice de cámara o URL de stream (sobrescribe camera_index)")
+    parser = argparse.ArgumentParser(description="Control your computer with hand gestures")
+    parser.add_argument("--no-preview", action="store_true", help="do not show the window")
+    parser.add_argument("--camera", metavar="N|URL|phone",
+                        help="camera index, stream URL or 'phone' (overrides camera_index)")
     parser.add_argument("--list-cameras", action="store_true",
-                        help="listar las cámaras disponibles y salir")
+                        help="list available cameras and exit")
     args = parser.parse_args()
 
     if args.list_cameras:
@@ -270,8 +270,8 @@ def main() -> int:
     is_stream = isinstance(source, str) and source != "phone"
     cap = open_camera(source, width, height, cfg.get("phone"))
     if not cap.isOpened():
-        print(f"No se pudo abrir la cámara {source!r}. "
-              "Prueba --list-cameras u otro camera_index en config.json.")
+        print(f"Could not open camera {source!r}. "
+              "Try --list-cameras or another camera_index in config.json.")
         landmarker.close()
         return 1
 
@@ -284,8 +284,8 @@ def main() -> int:
         cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
 
     toggle = cfg.get("arm_toggle", {}).get("gesture", "?")
-    app.notify(f"Listo. {'ARMADO' if app.armed else 'DESARMADO'} - "
-               f"mantén '{toggle}' para armar/desarmar.")
+    app.notify(f"Ready. {'ARMED' if app.armed else 'DISARMED'} - "
+               f"hold '{toggle}' to arm/disarm.")
 
     t0 = time.monotonic()
     last_ts = -1
@@ -299,7 +299,7 @@ def main() -> int:
             if not ok:
                 lost_since = lost_since or time.monotonic()
                 if is_stream and time.monotonic() - lost_since > 2.0:
-                    print("Stream perdido, reconectando...")
+                    print("Stream lost, reconnecting...")
                     cap.release()
                     cap = open_camera(source, width, height, cfg.get("phone"))
                     lost_since = time.monotonic()
@@ -307,10 +307,10 @@ def main() -> int:
                     time.sleep(0.05)
                 continue
             if lost_since and is_stream:
-                print("Stream recuperado.")
+                print("Stream recovered.")
             lost_since = 0.0
             frame = fit_frame(frame, width, height)
-            frame = cv2.flip(frame, 1)  # espejo: MediaPipe espera imagen tipo selfie
+            frame = cv2.flip(frame, 1)  # mirror: MediaPipe expects a selfie-style image
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
             ts = int((time.monotonic() - t0) * 1000)
@@ -329,7 +329,7 @@ def main() -> int:
                                                 result.hand_world_landmarks,
                                                 result.handedness):
                 hand = handed[0].category_name  # "Left" / "Right"
-                if hand in present:  # dos manos con la misma etiqueta: ignora la segunda
+                if hand in present:  # two hands with the same label: skip the second
                     continue
                 present.add(hand)
                 analysis = analyze(lm_world, lm_img)
@@ -363,9 +363,9 @@ def main() -> int:
                 elif key == ord("r"):
                     try:
                         app.cfg = load_config()
-                        app.notify("config.json recargado")
+                        app.notify("config.json reloaded")
                     except Exception as e:  # noqa: BLE001
-                        app.notify(f"Error en config.json: {e}", "error")
+                        app.notify(f"Error in config.json: {e}", "error")
                 if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                     break
     except KeyboardInterrupt:

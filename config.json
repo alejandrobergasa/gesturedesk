@@ -15,18 +15,18 @@
   "arm_toggle": { "gesture": "rock", "hand": "any", "hold_seconds": 1.2 },
 
   "bindings": [
-    { "gesture": "point",       "hand": "Right", "action": { "type": "key", "key": "media_volume_up" }, "label": "Volumen +",   "repeat_seconds": 0.12, "hold_seconds": 0.4 },
-    { "gesture": "point",       "hand": "Left",  "action": { "type": "key", "key": "media_volume_down" }, "label": "Volumen -", "repeat_seconds": 0.12, "hold_seconds": 0.4 },
-    { "gesture": "call",        "hand": "any",   "action": { "type": "key", "key": "media_volume_mute" }, "label": "Silenciar" },
+    { "gesture": "point",       "hand": "Right", "action": { "type": "key", "key": "media_volume_up" }, "label": "Volume up",   "repeat_seconds": 0.12, "hold_seconds": 0.4 },
+    { "gesture": "point",       "hand": "Left",  "action": { "type": "key", "key": "media_volume_down" }, "label": "Volume down", "repeat_seconds": 0.12, "hold_seconds": 0.4 },
+    { "gesture": "call",        "hand": "any",   "action": { "type": "key", "key": "media_volume_mute" }, "label": "Mute" },
 
-    { "gesture": "victory",     "hand": "Right", "action": { "type": "hotkey", "keys": ["ctrl", "tab"] }, "label": "Pestaña siguiente",          "repeat_seconds": 0.7 },
-    { "gesture": "victory",     "hand": "Left",  "action": { "type": "hotkey", "keys": ["ctrl", "shift", "tab"] }, "label": "Pestaña anterior", "repeat_seconds": 0.7 },
+    { "gesture": "victory",     "hand": "Right", "action": { "type": "hotkey", "keys": ["ctrl", "tab"] }, "label": "Next tab",          "repeat_seconds": 0.7 },
+    { "gesture": "victory",     "hand": "Left",  "action": { "type": "hotkey", "keys": ["ctrl", "shift", "tab"] }, "label": "Previous tab", "repeat_seconds": 0.7 },
 
-    { "gesture": "thumbs_up",   "hand": "any",   "action": { "type": "key", "key": "media_play_pause" }, "label": "Play / pausa" },
-    { "gesture": "three",       "hand": "Right", "action": { "type": "key", "key": "media_next" }, "label": "Siguiente canción" },
-    { "gesture": "three",       "hand": "Left",  "action": { "type": "key", "key": "media_previous" }, "label": "Canción anterior" },
+    { "gesture": "thumbs_up",   "hand": "any",   "action": { "type": "key", "key": "media_play_pause" }, "label": "Play / pause" },
+    { "gesture": "three",       "hand": "Right", "action": { "type": "key", "key": "media_next" }, "label": "Next track" },
+    { "gesture": "three",       "hand": "Left",  "action": { "type": "key", "key": "media_previous" }, "label": "Previous track" },
 
-    { "gesture": "ok",          "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "shift", "s"] }, "label": "Captura de pantalla" },
-    { "gesture": "thumbs_down", "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "d"] }, "label": "Mostrar escritorio" }
+    { "gesture": "ok",          "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "shift", "s"] }, "label": "Screenshot" },
+    { "gesture": "thumbs_down", "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "d"] }, "label": "Show desktop" }
   ]
 }
