@@ -96,7 +96,7 @@ If the venv is missing or the folder moved: `py -3.11 -m venv .venv` and
 - [ ] Test with the real camera and tune thresholds.
 - [ ] Test `--camera phone` with the real iPhone (Safari cert warning, latency, L/R mirroring).
 - [ ] Record/replay landmark sessions (`--record`, `--replay`) and a `--dry-run` mode.
-- [ ] CI (GitHub Actions) running the tests + badge.
+- [x] CI (GitHub Actions, windows-latest, `.github/workflows/tests.yml`) + README badge.
 - [ ] Demo GIF for the README.
 - [ ] Continuous gestures: volume proportional to thumb–index distance, scroll by moving the hand.
 - [ ] Dynamic gestures (swipe left/right to switch tabs).
