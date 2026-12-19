@@ -1,8 +1,8 @@
-"""Interfaz en tiempo real: vídeo con anotaciones + panel lateral de diagnóstico.
+"""Real-time interface: annotated video + side diagnostics panel.
 
-Muestra todo lo que detecta el sistema: manos y su confianza, gesto, acción que
-dispararía (o por qué no), progreso de sostener, métricas de cada dedo frente a
-sus umbrales, pinza, dirección del pulgar y un registro de eventos.
+Shows everything the system detects: hands and their confidence, gesture, the
+action it would fire (or why not), hold progress, per-finger metrics against
+their thresholds, pinch, thumb direction and an event log.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ import numpy as np
 import gestures as g
 
 PANEL_W = 400
-MIN_H = 540            # alto mínimo del lienzo (el vídeo se ancla arriba)
+MIN_H = 540            # minimum canvas height (video is anchored at the top)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
-# Colores BGR
+# BGR colours
 BG = (22, 18, 15)
 CARD = (38, 33, 29)
 TEXT = (235, 235, 235)
@@ -32,26 +32,25 @@ ORANGE = (40, 150, 255)
 CYAN = (230, 200, 60)
 FINGER_COLORS = [(0, 170, 255), (80, 220, 80), (255, 180, 0), (220, 80, 220), (80, 80, 255)]
 HAND_COLORS = {"Right": (255, 170, 60), "Left": (60, 170, 255)}
-HAND_NAMES = {"Right": "DERECHA", "Left": "IZQUIERDA"}
-FINGER_LABELS = ("pulgar", "indice", "corazon", "anular", "menique")
+HAND_NAMES = {"Right": "RIGHT", "Left": "LEFT"}
 
 
 @dataclass
 class HoldInfo:
-    """Estado de disparo del gesto actual de una mano (lo rellena App.update)."""
+    """Firing state of a hand's current gesture (filled in by App.update)."""
     status: str = "none"   # none|unbound|disarmed|toggle|holding|cooldown|fired|repeating
     progress: float = 0.0
     held: float = 0.0
     need: float = 0.0
     action: str = ""
-    gesture: str | None = None   # gesto estable (el que cuenta para disparar)
-    raw: str | None = None       # gesto del frame actual, antes del antirrebote
+    gesture: str | None = None   # stable gesture (the one that counts for firing)
+    raw: str | None = None       # gesture in the current frame, before debouncing
 
 
 @dataclass
 class HandView:
     hand: str              # "Left" / "Right"
-    score: float           # confianza de la lateralidad (0..1)
+    score: float           # handedness confidence (0..1)
     analysis: g.HandAnalysis
     info: HoldInfo
     lm_img: list
@@ -65,10 +64,10 @@ class Stats:
     size: tuple[int, int] = (0, 0)
 
 
-# ------------------------------------------------------------------- primitivas
+# ------------------------------------------------------------------- primitives
 
 def _ascii(text: str) -> str:
-    """Las fuentes Hershey de OpenCV solo tienen ASCII: quita tildes y eñes."""
+    """OpenCV's Hershey fonts are ASCII-only: strip accents."""
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
 
 
@@ -99,7 +98,7 @@ def bar(img, x, y, w, h, frac, color, track=FAINT, tick: float | None = None) ->
         cv2.line(img, (tx, y - 2), (tx, y + h + 2), TEXT, 1)
 
 
-# ------------------------------------------------------------- vídeo anotado
+# ------------------------------------------------------------- annotated video
 
 def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
     h, w = frame.shape[:2]
@@ -107,7 +106,7 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
         pts = [(int(p.x * w), int(p.y * h)) for p in hv.lm_img]
         a = hv.analysis
 
-        # Esqueleto coloreado por dedo.
+        # Skeleton coloured by finger.
         for i0, i1 in g.HAND_CONNECTIONS:
             finger = next((i for i, f in enumerate(g.FINGERS) if i1 in f), None)
             col = FINGER_COLORS[finger] if finger is not None else (200, 200, 200)
@@ -120,7 +119,7 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
                 cv2.circle(frame, (x, y), 9, FINGER_COLORS[i], -1, cv2.LINE_AA)
             cv2.circle(frame, (x, y), 9, (255, 255, 255), 1, cv2.LINE_AA)
 
-        # Pinza: línea pulgar-índice.
+        # Pinch: thumb-index line.
         t, ix = pts[g.THUMB[3]], pts[g.INDEX[3]]
         pinching = a.pinch_ratio < g.PINCH_RATIO
         if a.pinch_ratio < 0.9:
@@ -132,13 +131,13 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
             for i, (x, y) in enumerate(pts):
                 text(frame, str(i), (x + 5, y - 4), 0.33, YELLOW, outline=True)
 
-        # Caja + etiqueta + progreso.
+        # Box + label + progress.
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         x0, y0 = max(min(xs) - 14, 0), max(min(ys) - 14, 0)
         x1, y1 = min(max(xs) + 14, w - 1), min(max(ys) + 14, h - 1)
         col = HAND_COLORS.get(hv.hand, TEXT)
         cv2.rectangle(frame, (x0, y0), (x1, y1), col, 1, cv2.LINE_AA)
-        label = f"{'Der' if hv.hand == 'Right' else 'Izq'}: {hv.info.gesture or '-'}"
+        label = f"{'R' if hv.hand == 'Right' else 'L'}: {hv.info.gesture or '-'}"
         (tw, th), _ = cv2.getTextSize(label, FONT, 0.5, 1)
         ly = y0 - 6 if y0 - th - 10 > 0 else y1 + th + 8
         cv2.rectangle(frame, (x0, ly - th - 5), (x0 + tw + 8, ly + 4), col, -1)
@@ -153,10 +152,10 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
 _STATUS_STYLE = {
     "toggle": ("", CYAN),
     "holding": ("", TEXT),
-    "cooldown": ("  (espera)", ORANGE),
+    "cooldown": ("  (cooldown)", ORANGE),
     "fired": ("  OK", GREEN),
-    "repeating": ("  repitiendo", GREEN),
-    "disarmed": ("  (desarmado)", DIM),
+    "repeating": ("  repeating", GREEN),
+    "disarmed": ("  (disarmed)", DIM),
 }
 
 
@@ -166,23 +165,23 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
     col = HAND_COLORS[hand]
     cv2.rectangle(p, (x0, y0), (x0 + 3, y0 + hh), col if hv else FAINT, -1)
     tx = x0 + 12
-    title_w = text(p, f"MANO {HAND_NAMES[hand]}", (tx, y0 + 22), 0.5, TEXT if hv else DIM)
+    title_w = text(p, f"{HAND_NAMES[hand]} HAND", (tx, y0 + 22), 0.5, TEXT if hv else DIM)
     if hv is None:
-        text_right(p, "no detectada", x0 + w - 10, y0 + 22, 0.45, FAINT)
+        text_right(p, "not detected", x0 + w - 10, y0 + 22, 0.45, FAINT)
         return
 
     a, info = hv.analysis, hv.info
     text(p, f"{hv.score * 100:.0f}%", (tx + title_w + 8, y0 + 22), 0.4, DIM)
     stable = info.gesture
     text_right(p, stable or "-", x0 + w - 10, y0 + 24, 0.7, YELLOW if stable else DIM, 2)
-    if info.raw != stable:  # el gesto del frame aún no ha pasado el antirrebote
-        text_right(p, f"viendo: {info.raw or '-'}", x0 + w - 10, y0 + 44, 0.38, ORANGE)
+    if info.raw != stable:  # the frame's gesture has not passed debouncing yet
+        text_right(p, f"seeing: {info.raw or '-'}", x0 + w - 10, y0 + 44, 0.38, ORANGE)
 
-    # Acción y progreso.
+    # Action and progress.
     if info.status == "none":
-        line, lcol = "sin gesto reconocido", DIM
+        line, lcol = "no gesture recognised", DIM
     elif info.status == "unbound":
-        line, lcol = "gesto sin accion asignada", DIM
+        line, lcol = "gesture has no action bound", DIM
     else:
         suffix, lcol = _STATUS_STYLE.get(info.status, ("", TEXT))
         line = f"-> {info.action}{suffix}"
@@ -194,14 +193,14 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
         bar(p, tx, y0 + 53, w - 110, 7, info.progress, pcol)
         text_right(p, f"{min(info.held, 99):.1f}/{info.need:.1f}s", x0 + w - 10, y0 + 61, 0.4, DIM)
 
-    # Métricas por dedo: ángulo y distancia frente a su umbral (marca blanca).
-    ax, aw = tx + 84, 110       # barra de ángulo (0..180)
-    rx, rw = tx + 250, 70       # barra de distancia
-    text(p, "angulo", (ax, y0 + 76), 0.35, DIM)
-    text(p, "distancia", (rx, y0 + 76), 0.35, DIM)
+    # Per-finger metrics: angle and distance against their threshold (white tick).
+    ax, aw = tx + 84, 110       # angle bar (0..180)
+    rx, rw = tx + 250, 70       # distance bar
+    text(p, "angle", (ax, y0 + 76), 0.35, DIM)
+    text(p, "distance", (rx, y0 + 76), 0.35, DIM)
     for i, fm in enumerate(a.fingers):
         y = y0 + 91 + i * 14
-        text(p, FINGER_LABELS[i], (tx, y), 0.4, TEXT if fm.extended else DIM)
+        text(p, g.FINGER_NAMES[i], (tx, y), 0.4, TEXT if fm.extended else DIM)
         cx = tx + 70
         if fm.extended:
             cv2.circle(p, (cx, y - 4), 5, FINGER_COLORS[i], -1, cv2.LINE_AA)
@@ -219,29 +218,29 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
         text(p, f"{fm.ratio:.2f}", (rx + rw + 6, y), 0.38, TEXT if r_ok else DIM)
 
     pinching = a.pinch_ratio < g.PINCH_RATIO
-    text(p, f"pinza {a.pinch_ratio:.2f} (<{g.PINCH_RATIO})", (tx, y0 + 163), 0.4,
+    text(p, f"pinch {a.pinch_ratio:.2f} (<{g.PINCH_RATIO})", (tx, y0 + 163), 0.4,
          GREEN if pinching else DIM)
-    text(p, f"pulgar: {a.thumb_dir}", (tx + 190, y0 + 163), 0.4, DIM)
+    text(p, f"thumb: {a.thumb_dir}", (tx + 190, y0 + 163), 0.4, DIM)
 
 
 def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndarray:
     p = np.full((height, PANEL_W, 3), BG, np.uint8)
     w = PANEL_W
 
-    # Cabecera.
+    # Header.
     col = GREEN if app.armed else RED
     cv2.circle(p, (18, 20), 7, col, -1, cv2.LINE_AA)
-    text(p, "ARMADO" if app.armed else "DESARMADO", (32, 27), 0.7, col, 2)
+    text(p, "ARMED" if app.armed else "DISARMED", (32, 27), 0.7, col, 2)
     text_right(p, f"{stats.fps:4.1f} fps", w - 12, 27, 0.55)
-    text(p, f"deteccion {stats.det_ms:4.1f} ms   camara {stats.source}   "
+    text(p, f"detection {stats.det_ms:4.1f} ms   camera {stats.source}   "
             f"{stats.size[0]}x{stats.size[1]}", (12, 50), 0.4, DIM)
 
     by_hand = {hv.hand: hv for hv in hands}
     _hand_card(p, 8, 62, w - 16, "Right", by_hand.get("Right"))
     _hand_card(p, 8, 238, w - 16, "Left", by_hand.get("Left"))
 
-    # Registro de eventos (más reciente arriba).
-    text(p, "EVENTOS", (12, 428), 0.45, DIM)
+    # Event log (newest first).
+    text(p, "EVENTS", (12, 428), 0.45, DIM)
     y = 446
     for t, msg, kind in reversed(app.events):
         if y > height - 24:
@@ -251,21 +250,21 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
         text(p, _clip(msg, 44), (78, y), 0.4, ecol)
         y += 17
 
-    text(p, "q salir  a armar  t encima  r recargar  i indices  p panel",
+    text(p, "q quit  a arm  t on top  r reload  i indices  p panel",
          (12, height - 9), 0.36, FAINT)
     return p
 
 
 def render(frame, app, hands: list[HandView], stats: Stats,
            show_indices: bool = False, show_panel: bool = True) -> np.ndarray:
-    """Devuelve el lienzo completo a mostrar (el frame se anota in situ)."""
+    """Return the full canvas to display (the frame is annotated in place)."""
     draw_overlay(frame, hands, show_indices)
     fh, fw = frame.shape[:2]
     height = max(fh, MIN_H) if show_panel else fh + 40
     canvas = np.full((height, fw + (PANEL_W if show_panel else 0), 3), BG, np.uint8)
     canvas[:fh, :fw] = frame
 
-    # Franja bajo el vídeo: último evento o pista de uso.
+    # Strip under the video: latest event or a usage hint.
     sy = fh + (height - fh) // 2 + 7
     recent = app.events[-1] if app.events else None
     if recent and time.time() - app.last_msg_t < 3:
@@ -274,8 +273,8 @@ def render(frame, app, hands: list[HandView], stats: Stats,
         text(canvas, _clip(msg, 52), (12, sy), 0.6, ecol, 2)
     else:
         toggle = app.cfg.get("arm_toggle", {})
-        text(canvas, f"Manten '{toggle.get('gesture', '?')}' "
-                     f"{toggle.get('hold_seconds', 1.2)} s para armar/desarmar",
+        text(canvas, f"Hold '{toggle.get('gesture', '?')}' for "
+                     f"{toggle.get('hold_seconds', 1.2)} s to arm/disarm",
              (12, sy), 0.45, DIM)
 
     if show_panel:

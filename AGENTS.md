@@ -1,104 +1,105 @@
 # AGENTS.md — gesturedesk
 
-Contexto para agentes de IA (Claude Code, Codex, etc.) que continúen este proyecto.
+Context for AI agents (Claude Code, Codex, etc.) continuing this project.
 
-## Qué es
+## What it is
 
-**gesturedesk**: app de escritorio en Python que usa la webcam para detectar las manos en tiempo
-real (21 landmarks por mano, cada dedo) y convierte gestos en comandos del sistema mientras el
-usuario trabaja: volumen, cambiar de pestaña, multimedia, capturas, atajos, comandos, URLs.
+**gesturedesk**: a Python desktop app that uses the webcam to track hands in real time
+(21 landmarks per hand, every finger) and turns gestures into system commands while the user
+works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 
-- Objetivo del usuario: herramienta útil para su día a día **y pieza de portfolio en GitHub**.
-  Prioriza calidad visible: README cuidado, GIF de demo, código limpio.
-- El usuario habla **español**; responde en español.
-- Plataforma principal: **Windows 10** (se usan `os.startfile`, `cv2.CAP_DSHOW`).
+- User's goal: a tool for daily use **and a portfolio piece on GitHub**. Prioritise visible
+  quality: a polished README, a demo GIF, clean code.
+- **Everything in the repo is in English** (code, comments, UI strings, docs, commits, PRs).
+  The user speaks **Spanish**: talk to them in Spanish.
+- Main platform: **Windows 10** (uses `os.startfile`, `cv2.CAP_DSHOW`).
 
-## Stack y por qué
+## Stack and why
 
-- Python 3.11 (venv en `.venv`), **MediaPipe Tasks API** (`HandLandmarker`, modo VIDEO),
-  OpenCV (captura + dibujo), pynput (teclado).
-- Se descartó C++/Rust: el trabajo pesado ya corre en C++ dentro de MediaPipe/OpenCV; Python solo
-  es pegamento (<1 ms/frame). Rust no tiene bindings maduros de MediaPipe.
-- **mediapipe 1.5.0 ya no trae `mp.solutions`** (API legacy eliminada). Usar
-  `mediapipe.tasks.python.vision.HandLandmarker`; las conexiones de la mano están definidas a mano
-  en `gestures.HAND_CONNECTIONS`.
-- El modelo `models/hand_landmarker.task` (~8 MB) se descarga solo en el primer arranque
-  (`main.ensure_model`) y está en `.gitignore`.
+- Python 3.11 (venv in `.venv`), **MediaPipe Tasks API** (`HandLandmarker`, VIDEO mode),
+  OpenCV (capture + drawing), pynput (keyboard).
+- C++/Rust were ruled out: the heavy lifting already runs in C++ inside MediaPipe/OpenCV; Python
+  is just glue (<1 ms/frame). Rust has no mature MediaPipe bindings.
+- **mediapipe 1.5.0 no longer ships `mp.solutions`** (legacy API removed). Use
+  `mediapipe.tasks.python.vision.HandLandmarker`; hand connections are defined by hand in
+  `gestures.HAND_CONNECTIONS`.
+- The model `models/hand_landmarker.task` (~8 MB) is downloaded on first run
+  (`main.ensure_model`) and is git-ignored.
 
-## Estructura
+## Layout
 
-| Archivo | Rol |
+| File | Role |
 |---|---|
-| `main.py` | Bucle cámara → detección → `App.update` (armado, sostener, cooldown, repetición) → HUD |
-| `gestures.py` | `analyze()` → `HandAnalysis` (gesto, estados, métricas por dedo, pinza, pulgar); umbrales como constantes `THUMB_FAR_RATIO`… ; `finger_states()` (dedos extendidos con world landmarks 3D: ángulo en PIP + distancia a muñeca; pulgar relativo al ancho de palma) y `classify()` → nombre de gesto |
-| `actions.py` | `run_action()`: tipos `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
-| `config.json` | Cámara, tiempos, gesto de armado y `bindings` gesto+mano → acción |
-| `hud.py` | Interfaz: vídeo anotado + panel lateral (`render()`), `HoldInfo`/`HandView`/`Stats`. Fuentes Hershey = solo ASCII (`_ascii` quita tildes) |
-| `phone.py` + `web/phone.html` | Móvil como cámara vía navegador: servidor HTTPS (stdlib, cert autofirmado en `certs/`, token en URL), `PhoneCamera` imita `cv2.VideoCapture` |
-| `tests/test_app.py` | Máquina de estados de `App.update` (usa acciones `print`, tiempos base 1000 porque `last_fire` arranca en 0) |
-| `tests/test_gestures.py` | Tests de `classify()` con manos sintéticas 3D (`make_hand('01100', rotate_deg=…, pinch=…)`). `python -m pytest` |
+| `main.py` | Loop camera → detection → `App.update` (debounce, arming, hold, cooldown, repeat) → HUD |
+| `gestures.py` | `analyze()` → `HandAnalysis` (gesture, finger states, per-finger metrics, pinch, thumb direction); thresholds as constants (`THUMB_FAR_RATIO`, …); `finger_states()` uses 3D world landmarks (PIP angle + distance to wrist; thumb relative to palm width); `classify()` → gesture name |
+| `actions.py` | `run_action()` / `describe_action()`: types `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
+| `config.json` | Camera, timings, arm gesture and `bindings` gesture+hand → action (optional `label`) |
+| `hud.py` | UI: annotated video + side panel (`render()`), `HoldInfo`/`HandView`/`Stats`. Hershey fonts are ASCII-only (`_ascii` strips accents) |
+| `phone.py` + `web/phone.html` | Phone as camera through the browser: HTTPS server (stdlib, self-signed cert in `certs/`, token in the URL); `PhoneCamera` mimics `cv2.VideoCapture` |
+| `tests/test_app.py` | `App.update` state machine (uses `print` actions; time base 1000 because `last_fire` starts at 0) |
+| `tests/test_gestures.py` | `classify()` with synthetic 3D hands (`make_hand('01100', rotate_deg=…, pinch=…)`) |
 
-## Decisiones de diseño (no romper)
+## Design decisions (do not break)
 
-- **Uso mientras se trabaja → evitar falsos positivos**: arranca DESARMADO; gesto `rock` sostenido
-  1,2 s arma/desarma; cada gesto debe sostenerse `hold_seconds` (0,6 s) antes de disparar; cooldown
-  global; `repeat_seconds` opcional para acciones continuas (volumen).
-- La imagen se voltea (espejo) **antes** de detectar: MediaPipe asume imagen tipo selfie, así la
-  etiqueta Left/Right corresponde a la mano real del usuario.
-- Bindings por mano: derecha/izquierda hacen acciones opuestas (vol+/vol−, pestaña sig./ant.).
-- **La interfaz debe mostrar todo lo que se detecta en tiempo real** (petición del usuario): panel
-  con métricas por dedo vs umbral, estado de disparo de cada mano y eventos. `App.update` devuelve
-  `HoldInfo` (none/unbound/disarmed/toggle/holding/cooldown/fired/repeating).
-- Teclas de la ventana: `q`/Esc salir, `a` armar, `t` siempre encima, `r` recargar config,
-  `i` índices de landmarks, `p` panel.
-  `--no-preview` para modo sin ventana.
-- Fuente de vídeo: `camera_index` (config) o `--camera` acepta índice (DirectShow en Windows) o URL
-  (`CAP_FFMPEG`, buffer 1, reconexión tras 2 s sin frames). Todo frame se redimensiona a
-  `width`×`height` con letterbox (`fit_frame`, sin deformar). `--list-cameras` prueba índices 0–7.
-- **Móvil como cámara** (`--camera phone` o `"camera_index": "phone"`): QR en terminal y en la
-  ventana mientras no hay móvil (el placeholder se pre-voltea porque main hace espejo). La página
-  envía JPEG sin espejo por **`fetch` POST, no WebSocket** (iOS Safari no aplica la excepción del
-  cert autofirmado a WS). Keep-alive HTTP/1.1; handshake TLS en el hilo de la petición. Cert se
-  regenera si cambia la IP. Sin frames 2 s → "desconectado" y vuelve el placeholder.
-  Verificado con cliente Python y con la página real en Edge headless + cámara falsa (~28 fps);
-  **aún no probado con el iPhone real**.
+- **Used while working → avoid false positives**: starts DISARMED; holding `rock` for 1.2 s
+  arms/disarms; each gesture must be held `hold_seconds` (0.6 s) before firing; global cooldown;
+  optional `repeat_seconds` for continuous actions (volume).
+- **Stability**: a raw gesture must persist `debounce_seconds` (0.08 s) to become stable; hands
+  lost for less than `lost_hand_grace_seconds` (0.3 s) keep their hold state.
+- The image is mirrored **before** detection: MediaPipe assumes a selfie image, so the
+  Left/Right label matches the user's real hand.
+- Per-hand bindings: right/left do opposite actions (vol+/vol−, next/previous tab).
+- **The UI must show everything that is detected, in real time** (user request): panel with
+  per-finger metrics vs threshold, firing state of each hand and events. `App.update` returns
+  `HoldInfo` (none/unbound/disarmed/toggle/holding/cooldown/fired/repeating) with the stable and
+  raw gesture.
+- Window keys: `q`/Esc quit, `a` arm, `t` always on top, `r` reload config, `i` landmark
+  indices, `p` panel. `--no-preview` for headless mode.
+- Video source: `camera_index` (config) or `--camera` accepts an index (DirectShow on Windows) or
+  a URL (`CAP_FFMPEG`, buffer 1, reconnects after 2 s without frames). Every frame is fitted to
+  `width`×`height` with letterboxing (`fit_frame`). `--list-cameras` probes indices 0–7.
+- **Phone as camera** (`--camera phone` or `"camera_index": "phone"`): QR code in the terminal
+  and in the window while no phone is connected (the placeholder is pre-flipped because main
+  mirrors). The page sends un-mirrored JPEGs via **`fetch` POST, not WebSocket** (iOS Safari
+  does not apply the self-signed cert exception to WS). HTTP/1.1 keep-alive; TLS handshake on the
+  request thread. The cert is regenerated if the IP changes. No frames for 2 s → "disconnected"
+  and the placeholder returns. Verified with a Python client and with the real page in headless
+  Edge + fake camera (~28 fps); **not yet tested with a real iPhone**.
 
-## Flujo de git (delegado al agente)
+## Git workflow (delegated to the agent)
 
-El usuario delega commits, ramas y PRs al agente. Una rama por cambio (`feat/…`, `fix/…`,
-`docs/…`), mensajes estilo conventional commits en español, PR con `gh pr create`, merge squash
-cuando esté verificado (`gh pr merge --squash --delete-branch`) y volver a `main` actualizado.
-Nunca commitear `certs/`, `models/`, `.venv/`. Preguntar antes de force-push a `main` o reescribir
-historia.
+The user delegates commits, branches and PRs to the agent. One branch per change (`feat/…`,
+`fix/…`, `docs/…`, `chore/…`), conventional-commit messages in English, PR with `gh pr create`,
+squash merge once verified (`gh pr merge --squash --delete-branch`), then back to an updated
+`main`. **No `Co-Authored-By` trailer or any AI attribution in commits or PRs.** Never commit
+`certs/`, `models/`, `.venv/`. Ask before force-pushing `main` or rewriting history.
 
-## Ejecutar
+## Run
 
 ```
 .venv\Scripts\python main.py
 ```
 
-Si el venv no existe o se movió la carpeta: `py -3.11 -m venv .venv` y
-`.venv\Scripts\python -m pip install -r requirements.txt`.
+If the venv is missing or the folder moved: `py -3.11 -m venv .venv` and
+`.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt`.
 
-## Estado (2026-12-19)
+## Status (2026-12-19)
 
-- Prototipo completo y verificado **sin cámara** (modelo carga, detector corre, teclas del config
-  válidas). **Aún no probado con la webcam real del usuario**: los umbrales de `finger_states`
-  (1.45, 145°, 150°, pinch 0.35) pueden necesitar ajuste. La etiqueta `[01100]` del HUD muestra
-  qué dedos cree ver.
-- Publicado en GitHub (público): `git@github.com:alejandrobergasa/gesturedesk.git`.
-- La carpeta se llamaba `camera-effects`; se renombra a `gesturedesk`.
+- Complete and verified **without a camera** (model loads, detector runs, config keys valid,
+  29 tests). **Not yet tested with the user's real webcam**: thresholds in `gestures.py`
+  (1.45, 145°, 150°, pinch 0.35) may need tuning — the panel shows each value against its
+  threshold.
+- Public on GitHub: `git@github.com:alejandrobergasa/gesturedesk.git`.
 
-## Pendiente / ideas
+## To do / ideas
 
-- [ ] Decidir idioma del repo (README y comentarios en inglés recomendado para portfolio).
-- [ ] Probar con cámara real y ajustar umbrales.
-- [ ] Probar `--camera phone` con el iPhone real (aviso de cert en Safari, latencia, espejo L/R).
-- [ ] Opcional: modo en que el móvil ejecuta MediaPipe JS y envía solo landmarks.
-- [x] Primer commit y publicar en GitHub.
-- [ ] GIF de demo para el README.
-- [ ] Gestos continuos: volumen proporcional a la distancia pulgar-índice (pinch), scroll moviendo la mano.
-- [ ] Gestos dinámicos (swipe izquierda/derecha para cambiar pestaña).
-- [ ] Icono en bandeja del sistema (pystray) para ejecutar en segundo plano sin ventana.
-- [x] Tests unitarios de `classify()` con manos sintéticas (20 tests, pytest en `requirements-dev.txt`).
-- [ ] Añadir a los tests landmarks grabados con la cámara real (fixtures JSON).
+- [ ] Test with the real camera and tune thresholds.
+- [ ] Test `--camera phone` with the real iPhone (Safari cert warning, latency, L/R mirroring).
+- [ ] Record/replay landmark sessions (`--record`, `--replay`) and a `--dry-run` mode.
+- [ ] CI (GitHub Actions) running the tests + badge.
+- [ ] Demo GIF for the README.
+- [ ] Continuous gestures: volume proportional to thumb–index distance, scroll by moving the hand.
+- [ ] Dynamic gestures (swipe left/right to switch tabs).
+- [ ] System tray icon (pystray) to run in the background without a window.
+- [ ] Tests with landmarks recorded from the real camera (JSON fixtures).
+- [ ] Optional: the phone runs MediaPipe JS and sends only landmarks.

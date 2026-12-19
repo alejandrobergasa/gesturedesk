@@ -1,18 +1,19 @@
-"""Usar el móvil como cámara a través del navegador, sin instalar ninguna app.
+"""Use your phone as the camera through its browser, without installing any app.
 
-gesturedesk sirve una página por HTTPS en la red local. El móvil la abre (escaneando
-un QR), captura la cámara con getUserMedia y envía cada frame como JPEG con
-`fetch` POST. `PhoneCamera` imita la interfaz de `cv2.VideoCapture`
-(`isOpened`, `read`, `set`, `release`), así el bucle principal no cambia.
+gesturedesk serves a page over HTTPS on the local network. The phone opens it
+(by scanning a QR code), captures the camera with getUserMedia and sends each
+frame as a JPEG with `fetch` POST. `PhoneCamera` mimics the `cv2.VideoCapture`
+interface (`isOpened`, `read`, `set`, `release`), so the main loop is unchanged.
 
-Notas:
-- Safari solo da acceso a la cámara en un contexto seguro (HTTPS), por eso se
-  genera un certificado autofirmado en `certs/`. La primera vez Safari avisa y hay
-  que aceptarlo ("Mostrar detalles" -> "visitar este sitio web").
-- Se usa `fetch` y no WebSocket: iOS Safari no aplica la excepción del certificado
-  autofirmado a las conexiones WebSocket, pero sí a las peticiones del mismo origen.
-- Un token aleatorio (persistido en `certs/`) va en la URL del QR; sin él el
-  servidor rechaza la página y los frames.
+Notes:
+- Safari only grants camera access in a secure context (HTTPS), so a
+  self-signed certificate is generated in `certs/`. The first time Safari shows
+  a warning that has to be accepted ("Show Details" -> "visit this website").
+- `fetch` is used instead of WebSocket: iOS Safari does not apply the
+  self-signed certificate exception to WebSocket connections, but it does to
+  same-origin requests.
+- A random token (persisted in `certs/`) is part of the QR URL; without it the
+  server rejects both the page and the frames.
 """
 from __future__ import annotations
 
@@ -38,17 +39,17 @@ TOKEN_FILE = CERT_DIR / "phone_token.txt"
 PAGE_FILE = ROOT / "web" / "phone.html"
 
 MAX_FRAME_BYTES = 2_000_000
-STALE_SECONDS = 2.0      # sin frames durante este tiempo -> móvil desconectado
-READ_TIMEOUT = 0.25      # espera máxima de un frame nuevo en read()
+STALE_SECONDS = 2.0      # no frames for this long -> phone disconnected
+READ_TIMEOUT = 0.25      # max wait for a new frame in read()
 
 
-# --------------------------------------------------------------------------- red
+# --------------------------------------------------------------------- network
 
 def local_ip() -> str:
-    """IP de la interfaz con ruta por defecto (normalmente la WiFi/Ethernet)."""
+    """IP of the interface with the default route (usually Wi-Fi/Ethernet)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        # UDP connect no envía paquetes: solo hace que el SO elija la interfaz.
+        # A UDP connect sends no packets: it only makes the OS pick the interface.
         s.connect(("10.255.255.255", 1))
         return s.getsockname()[0]
     except OSError:
@@ -71,7 +72,7 @@ def _cert_covers(ip: str) -> bool:
 
 
 def ensure_cert(ip: str) -> None:
-    """Crea (o renueva si cambió la IP) un certificado autofirmado para `ip`."""
+    """Create (or renew, if the IP changed) a self-signed certificate for `ip`."""
     if CERT_FILE.exists() and KEY_FILE.exists() and _cert_covers(ip):
         return
     from cryptography import x509
@@ -92,7 +93,7 @@ def ensure_cert(ip: str) -> None:
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - dt.timedelta(minutes=5))
-        .not_valid_after(now + dt.timedelta(days=825))  # máximo que acepta iOS
+        .not_valid_after(now + dt.timedelta(days=825))  # the maximum iOS accepts
         .add_extension(san, critical=False)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
@@ -116,33 +117,33 @@ def load_token() -> str:
     return token
 
 
-# ------------------------------------------------------------------------ QR
+# -------------------------------------------------------------------------- QR
 
 def qr_matrix(text: str) -> np.ndarray:
-    """Matriz booleana del QR (True = módulo oscuro), con zona de silencio."""
-    img = cv2.QRCodeEncoder.create().encode(text)  # 1 px por módulo, fondo blanco
+    """Boolean QR matrix (True = dark module), including the quiet zone."""
+    img = cv2.QRCodeEncoder.create().encode(text)  # 1 px per module, white background
     return img < 128
 
 
 def print_qr(text: str) -> None:
-    """Dibuja el QR en el terminal con medios bloques (2 filas por línea)."""
+    """Draw the QR code in the terminal with half blocks (2 rows per line)."""
     m = np.pad(qr_matrix(text), 1, constant_values=False)
     if m.shape[0] % 2:
         m = np.vstack([m, np.zeros((1, m.shape[1]), bool)])
-    # Terminal oscuro: los módulos claros se pintan con bloque, los oscuros vacíos.
+    # Dark terminal: light modules are drawn as blocks, dark ones left empty.
     chars = {(False, False): "█", (False, True): "▀", (True, False): "▄", (True, True): " "}
     lines = ["  " + "".join(chars[(bool(m[y, x]), bool(m[y + 1, x]))] for x in range(m.shape[1]))
              for y in range(0, m.shape[0], 2)]
     try:
         print("\n".join(lines))
-    except UnicodeEncodeError:  # consola sin UTF-8: basta con la URL
+    except UnicodeEncodeError:  # console without UTF-8: the URL is enough
         pass
 
 
-# -------------------------------------------------------------------- servidor
+# ---------------------------------------------------------------------- server
 
 class _Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"   # keep-alive: una conexión TLS para todos los frames
+    protocol_version = "HTTP/1.1"   # keep-alive: one TLS connection for every frame
     server_version = "gesturedesk"
     timeout = 30
 
@@ -167,7 +168,7 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path != "/":
             return self._send(404, b"not found")
         if not self._token_ok(parse_qs(url.query)):
-            return self._send(403, "Token inválido: escanea de nuevo el QR.".encode())
+            return self._send(403, b"Invalid token: scan the QR code again.")
         self._send(200, self.server.camera.page, "text/html; charset=utf-8")
 
     def do_POST(self) -> None:
@@ -193,7 +194,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 class _TLSServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False  # en Windows permitiría dos servidores en el mismo puerto
+    allow_reuse_address = False  # on Windows it would allow two servers on the same port
 
     def __init__(self, addr, handler, ssl_ctx: ssl.SSLContext, camera: "PhoneCamera"):
         super().__init__(addr, handler)
@@ -201,8 +202,8 @@ class _TLSServer(ThreadingHTTPServer):
         self.camera = camera
 
     def finish_request(self, request, client_address) -> None:
-        # El handshake TLS se hace aquí, en el hilo de la petición, para que un
-        # cliente lento (o Safari rechazando el certificado) no bloquee el accept.
+        # The TLS handshake happens here, on the request's thread, so a slow client
+        # (or Safari rejecting the certificate) does not block accept().
         request.settimeout(10)
         try:
             tls = self.ssl_ctx.wrap_socket(request, server_side=True)
@@ -214,13 +215,13 @@ class _TLSServer(ThreadingHTTPServer):
             tls.close()
 
     def handle_error(self, request, client_address) -> None:
-        pass  # desconexiones del móvil (pantalla bloqueada, WiFi): no ensuciar la consola
+        pass  # phone disconnects (screen locked, Wi-Fi): keep the console clean
 
 
-# ---------------------------------------------------------------------- cámara
+# ---------------------------------------------------------------------- camera
 
 class PhoneCamera:
-    """Fuente de vídeo con la interfaz mínima de cv2.VideoCapture."""
+    """Video source with the minimal cv2.VideoCapture interface."""
 
     def __init__(self, port: int = 8443, host: str | None = None,
                  width: int = 640, height: int = 480):
@@ -245,15 +246,15 @@ class PhoneCamera:
         try:
             self._server = _TLSServer(("0.0.0.0", port), _Handler, ctx, self)
         except OSError as e:
-            print(f"No se pudo abrir el puerto {port} para el móvil: {e}")
+            print(f"Could not open port {port} for the phone: {e}")
             return
         threading.Thread(target=self._server.serve_forever, name="phone-server",
                          daemon=True).start()
         self._placeholder = self._make_placeholder()
         self._print_instructions()
 
-    # --- interfaz tipo VideoCapture
-    def isOpened(self) -> bool:  # noqa: N802 (mismo nombre que OpenCV)
+    # --- VideoCapture-like interface
+    def isOpened(self) -> bool:  # noqa: N802 (same name as OpenCV)
         return self._server is not None
 
     def set(self, *_args) -> bool:
@@ -274,12 +275,12 @@ class PhoneCamera:
         if not self.connected:
             if self._announced:
                 self._announced = False
-                print("Móvil desconectado. Vuelve a abrir la página para continuar.")
-            # Mientras no hay móvil se muestra el QR en la ventana de vista previa.
+                print("Phone disconnected. Open the page again to continue.")
+            # While no phone is connected the preview window shows the QR code.
             return True, self._placeholder.copy()
         return False, None
 
-    # --- estado
+    # --- state
     @property
     def connected(self) -> bool:
         return time.monotonic() - self._last_frame_at < STALE_SECONDS
@@ -294,18 +295,18 @@ class PhoneCamera:
         if not self._announced:
             self._announced = True
             h, w = frame.shape[:2]
-            print(f"Móvil conectado ({client}, {w}x{h}).")
+            print(f"Phone connected ({client}, {w}x{h}).")
 
-    # --- presentación
+    # --- presentation
     def _print_instructions(self) -> None:
-        print("\nCámara del móvil: escanea este QR con la cámara del iPhone")
+        print("\nPhone camera: scan this QR code with your phone's camera")
         print_qr(self.url)
         print(f"  {self.url}\n")
-        print("  1. La primera vez Safari avisa del certificado: 'Mostrar detalles' ->")
-        print("     'visitar este sitio web'. Es el certificado que gesturedesk acaba de crear.")
-        print("  2. Pulsa 'Iniciar' y permite la cámara. Mantén Safari abierto.")
-        print("  El móvil y el PC tienen que estar en la misma WiFi. Si la página no carga,")
-        print("  permite Python en el Firewall de Windows (redes privadas).\n")
+        print("  1. The first time, the browser warns about the certificate. In Safari:")
+        print("     'Show Details' -> 'visit this website'. gesturedesk just created it.")
+        print("  2. Tap 'Start' and allow the camera. Keep the page open.")
+        print("  Phone and PC must be on the same Wi-Fi. If the page does not load,")
+        print("  allow Python through Windows Firewall (private networks).\n")
 
     def _make_placeholder(self) -> np.ndarray:
         w, h = self.width, self.height
@@ -322,9 +323,9 @@ class PhoneCamera:
             cv2.putText(img, text, ((w - tw) // 2, y), cv2.FONT_HERSHEY_SIMPLEX, scale,
                         color, thick, cv2.LINE_AA)
 
-        center("Escanea el QR con el iPhone", y0 + side + 38, 0.75, thick=2)
+        center("Scan the QR code with your phone", y0 + side + 38, 0.75, thick=2)
         center(self.url, y0 + side + 68, 0.5, (170, 200, 255))
-        center("Misma WiFi - acepta el aviso del certificado - pulsa Iniciar",
+        center("Same Wi-Fi - accept the certificate warning - tap Start",
                y0 + side + 96, 0.45, (160, 160, 160))
-        # main.py voltea cada frame (espejo); se pre-voltea para que se lea bien.
+        # main.py mirrors every frame; pre-flip so the text reads correctly.
         return cv2.flip(img, 1)

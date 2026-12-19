@@ -1,8 +1,8 @@
-"""Tests de classify() con poses de mano sintéticas.
+"""Tests for classify() using synthetic hand poses.
 
-Se construye una mano esquemática en 3D (metros, como los world landmarks de
-MediaPipe) con cada dedo extendido o doblado. Los landmarks de imagen se
-derivan proyectando x/y (y crece hacia abajo, igual que en la imagen).
+A schematic 3D hand is built (in metres, like MediaPipe's world landmarks)
+with each finger extended or curled. Image landmarks are derived by projecting
+x/y (y grows downwards, as in the image).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from gestures import classify, finger_states  # noqa: E402
 
 P = namedtuple("P", "x y z")
 
-# Base de cada dedo (MCP); los dedos apuntan hacia -y (arriba en la imagen).
+# Base of each finger (MCP); fingers point towards -y (up in the image).
 _MCP_X = {"index": 0.03, "middle": 0.01, "ring": -0.01, "pinky": -0.03}
 _MCP_Y = -0.09
 
@@ -30,7 +30,7 @@ def _finger(x: float, extended: bool) -> list[P]:
         pip = P(x, mcp.y - 0.040, 0.0)
         dip = P(x, pip.y - 0.025, 0.0)
         tip = P(x, dip.y - 0.022, 0.0)
-    else:  # doblado hacia la palma
+    else:  # curled towards the palm
         pip = P(x, mcp.y - 0.035, -0.005)
         dip = P(x, pip.y + 0.005, -0.025)
         tip = P(x, pip.y + 0.020, -0.020)
@@ -43,16 +43,16 @@ def _thumb(extended: bool) -> list[P]:
     if extended:
         ip = P(0.065, -0.070, 0.0)
         tip = P(0.080, -0.090, 0.0)
-    else:  # cruzado sobre la palma
+    else:  # folded across the palm
         ip = P(0.030, -0.070, -0.015)
         tip = P(0.010, -0.075, -0.025)
     return [cmc, mcp, ip, tip]
 
 
 def make_hand(states: str, *, rotate_deg: float = 0.0, pinch: bool = False):
-    """states: '01100' -> [pulgar, índice, corazón, anular, meñique].
+    """states: '01100' -> [thumb, index, middle, ring, pinky].
 
-    pinch=True dobla el índice y pone la punta del pulgar sobre su punta.
+    pinch=True curls the index finger and puts the thumb tip on its tip.
     Devuelve (world_landmarks, image_landmarks).
     """
     t, i, m, r, p = (c == "1" for c in states)
@@ -74,7 +74,7 @@ def make_hand(states: str, *, rotate_deg: float = 0.0, pinch: bool = False):
 
 
 def _thumb_up_angle() -> float:
-    """Rotación que deja el pulgar extendido apuntando hacia arriba (-y)."""
+    """Rotation that makes the extended thumb point up (-y)."""
     w, _ = make_hand("10000")
     dx, dy = w[4].x - w[2].x, w[4].y - w[2].y
     return math.degrees(math.atan2(-1, 0) - math.atan2(dy, dx))
@@ -123,5 +123,5 @@ def test_ok_and_pinch():
 
 
 def test_unknown_combination_returns_none():
-    # anular solo: no está en la tabla
+    # ring finger alone: not in the table
     assert classify(*make_hand("00010"))[0] is None

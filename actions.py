@@ -1,4 +1,4 @@
-"""Ejecución de acciones definidas en config.json."""
+"""Execution of the actions defined in config.json."""
 from __future__ import annotations
 
 import os
@@ -19,7 +19,7 @@ def _parse_key(name: str):
         return getattr(Key, name)
     if len(name) == 1:
         return KeyCode.from_char(name)
-    raise ValueError(f"Tecla desconocida: {name!r}")
+    raise ValueError(f"Unknown key: {name!r}")
 
 
 def _press_combo(keys: list[str]) -> None:
@@ -31,23 +31,23 @@ def _press_combo(keys: list[str]) -> None:
 
 
 def describe_action(action: dict) -> str:
-    """Descripción corta de una acción, sin ejecutarla (para el HUD)."""
+    """Short description of an action without running it (for the HUD)."""
     kind = action.get("type")
     if kind in ("hotkey", "key"):
         return "+".join(action.get("keys") or [action.get("key", "?")])
     if kind == "type":
-        return f'escribir "{action.get("text", "")[:20]}"'
+        return f'type "{action.get("text", "")[:20]}"'
     if kind == "command":
         return f"cmd: {action.get('cmd', '')[:30]}"
     if kind == "open":
-        return f"abrir: {action.get('target', '')[:30]}"
+        return f"open: {action.get('target', '')[:30]}"
     if kind == "print":
         return action.get("text", "")
     return f"? {kind}"
 
 
 def run_action(action: dict) -> str:
-    """Ejecuta una acción y devuelve una descripción corta para mostrar en pantalla."""
+    """Run an action and return a short description to show on screen."""
     kind = action.get("type")
     if kind in ("hotkey", "key"):
         _press_combo(action.get("keys") or [action["key"]])
@@ -60,9 +60,9 @@ def run_action(action: dict) -> str:
         if target.startswith(("http://", "https://")):
             webbrowser.open(target)
         else:
-            os.startfile(target)  # type: ignore[attr-defined]  (solo Windows)
+            os.startfile(target)  # type: ignore[attr-defined]  (Windows only)
     elif kind == "print":
         print(action.get("text", ""))
     else:
-        raise ValueError(f"Tipo de acción desconocido: {kind!r}")
+        raise ValueError(f"Unknown action type: {kind!r}")
     return describe_action(action)

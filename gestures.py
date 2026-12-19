@@ -1,14 +1,14 @@
-"""Clasificación de dedos y gestos a partir de los 21 landmarks de MediaPipe.
+"""Finger and gesture classification from MediaPipe's 21 hand landmarks.
 
-Se usan los "world landmarks" (coordenadas 3D en metros centradas en la mano),
-así la detección no depende de la distancia a la cámara ni de la rotación.
+Uses the "world landmarks" (3D coordinates in metres, centred on the hand), so
+detection does not depend on the distance to the camera or on rotation.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 
-# Índices de landmarks de MediaPipe Hands
+# MediaPipe Hands landmark indices
 WRIST = 0
 THUMB = (1, 2, 3, 4)        # CMC, MCP, IP, TIP
 INDEX = (5, 6, 7, 8)        # MCP, PIP, DIP, TIP
@@ -16,7 +16,7 @@ MIDDLE = (9, 10, 11, 12)
 RING = (13, 14, 15, 16)
 PINKY = (17, 18, 19, 20)
 FINGERS = (THUMB, INDEX, MIDDLE, RING, PINKY)
-FINGER_NAMES = ("pulgar", "indice", "corazon", "anular", "menique")
+FINGER_NAMES = ("thumb", "index", "middle", "ring", "pinky")
 
 HAND_CONNECTIONS = (
     (0, 1), (1, 2), (2, 3), (3, 4),
@@ -32,7 +32,7 @@ def _dist(a, b) -> float:
 
 
 def _angle(a, b, c) -> float:
-    """Ángulo en grados en el vértice b (180 = recto)."""
+    """Angle in degrees at vertex b (180 = straight)."""
     v1 = (a.x - b.x, a.y - b.y, a.z - b.z)
     v2 = (c.x - b.x, c.y - b.y, c.z - b.z)
     n1 = math.sqrt(sum(v * v for v in v1))
@@ -43,18 +43,18 @@ def _angle(a, b, c) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
 
-# Umbrales (ajustables tras probar con la cámara real; el HUD los muestra).
-THUMB_FAR_RATIO = 1.45      # dist(punta pulgar, base meñique) / ancho de palma
-THUMB_STRAIGHT_DEG = 145    # ángulo en la articulación IP del pulgar
-FINGER_STRAIGHT_DEG = 150   # ángulo MCP-PIP-TIP del resto de dedos
-FINGER_FAR_RATIO = 1.0      # dist(muñeca, punta) / dist(muñeca, PIP)
-PINCH_RATIO = 0.35          # dist(punta pulgar, punta índice) / tamaño de palma
+# Thresholds (to be tuned with a real camera; the HUD shows them).
+THUMB_FAR_RATIO = 1.45      # dist(thumb tip, pinky base) / palm width
+THUMB_STRAIGHT_DEG = 145    # angle at the thumb's IP joint
+FINGER_STRAIGHT_DEG = 150   # MCP-PIP-TIP angle for the other fingers
+FINGER_FAR_RATIO = 1.0      # dist(wrist, tip) / dist(wrist, PIP)
+PINCH_RATIO = 0.35          # dist(thumb tip, index tip) / palm size
 
 
 @dataclass
 class FingerMetrics:
-    angle: float      # grados, 180 = recto
-    ratio: float      # criterio de distancia (ver umbrales)
+    angle: float      # degrees, 180 = straight
+    ratio: float      # distance criterion (see thresholds)
     extended: bool
 
 
@@ -64,22 +64,22 @@ class HandAnalysis:
     states: list[bool]
     fingers: list[FingerMetrics]
     pinch_ratio: float
-    thumb_dir: str    # "arriba" | "abajo" | "lado" (solo con landmarks de imagen)
+    thumb_dir: str    # "up" | "down" | "side" (image landmarks only)
 
 
 def finger_metrics(lm) -> list[FingerMetrics]:
-    """Métricas de [pulgar, índice, corazón, anular, meñique] con world landmarks."""
+    """Metrics for [thumb, index, middle, ring, pinky] from world landmarks."""
     out = []
 
-    # Pulgar: la punta debe estar lejos de la base del meñique (relativo al ancho
-    # de la palma) y el dedo razonablemente recto.
+    # Thumb: the tip must be far from the pinky base (relative to palm width)
+    # and the finger reasonably straight.
     palm_width = _dist(lm[INDEX[0]], lm[PINKY[0]]) or 1e-6
     ratio = _dist(lm[THUMB[3]], lm[PINKY[0]]) / palm_width
     angle = _angle(lm[THUMB[1]], lm[THUMB[2]], lm[THUMB[3]])
     out.append(FingerMetrics(angle, ratio, ratio > THUMB_FAR_RATIO and angle > THUMB_STRAIGHT_DEG))
 
-    # Resto de dedos: recto en la articulación PIP y la punta más lejos de la
-    # muñeca que la PIP.
+    # Other fingers: straight at the PIP joint and the tip farther from the
+    # wrist than the PIP.
     for mcp, pip, _dip, tip in FINGERS[1:]:
         angle = _angle(lm[mcp], lm[pip], lm[tip])
         ratio = _dist(lm[WRIST], lm[tip]) / (_dist(lm[WRIST], lm[pip]) or 1e-6)
@@ -89,12 +89,12 @@ def finger_metrics(lm) -> list[FingerMetrics]:
 
 
 def finger_states(lm) -> list[bool]:
-    """Devuelve [pulgar, índice, corazón, anular, meñique] -> True si está extendido."""
+    """Return [thumb, index, middle, ring, pinky] -> True if extended."""
     return [f.extended for f in finger_metrics(lm)]
 
 
 def _thumb_points_up(lm_img) -> bool:
-    """Usa landmarks de imagen (y crece hacia abajo)."""
+    """Uses image landmarks (y grows downwards)."""
     tip, mcp = lm_img[THUMB[3]], lm_img[THUMB[1]]
     return (mcp.y - tip.y) > 0.6 * abs(mcp.x - tip.x) and tip.y < lm_img[INDEX[0]].y
 
@@ -119,7 +119,7 @@ _TABLE = {
 
 
 def analyze(lm_world, lm_img) -> HandAnalysis:
-    """Análisis completo de una mano: gesto, estados y métricas para el HUD."""
+    """Full analysis of one hand: gesture, finger states and metrics for the HUD."""
     fingers = finger_metrics(lm_world)
     s = [f.extended for f in fingers]
     _t, _i, m, r, p = s
@@ -128,7 +128,7 @@ def analyze(lm_world, lm_img) -> HandAnalysis:
     pinch_ratio = _dist(lm_world[THUMB[3]], lm_world[INDEX[3]]) / palm
     pinch = pinch_ratio < PINCH_RATIO
     up, down = _thumb_points_up(lm_img), _thumb_points_down(lm_img)
-    thumb_dir = "arriba" if up else "abajo" if down else "lado"
+    thumb_dir = "up" if up else "down" if down else "side"
 
     if pinch and m and r and p:
         gesture = "ok"
@@ -142,6 +142,6 @@ def analyze(lm_world, lm_img) -> HandAnalysis:
 
 
 def classify(lm_world, lm_img) -> tuple[str | None, list[bool]]:
-    """Devuelve (nombre_del_gesto | None, estados_de_dedos)."""
+    """Return (gesture_name | None, finger_states)."""
     a = analyze(lm_world, lm_img)
     return a.gesture, a.states

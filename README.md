@@ -1,11 +1,10 @@
 # gesturedesk
 
-Control por gestos con la webcam.
+Control your computer with hand gestures while you work: volume, tabs, music, screenshots…
+Real-time hand tracking with MediaPipe (21 landmarks per hand) and OpenCV — using your webcam
+or your phone's camera.
 
-Controla el ordenador con gestos de la mano mientras trabajas: volumen, pestañas, música, capturas...
-Detección en tiempo real con MediaPipe (21 puntos por mano) y OpenCV.
-
-## Instalación
+## Installation
 
 ```bash
 python -m venv .venv
@@ -14,85 +13,89 @@ pip install -r requirements.txt
 python main.py
 ```
 
-El modelo de manos se descarga solo la primera vez.
+The hand model (~8 MB) is downloaded automatically on first run.
 
-## Uso
+## Usage
 
-Arranca **desarmado** (no ejecuta nada). Mantén el gesto 🤘 (`rock`) ~1 s para armar/desarmar.
-Un gesto tiene que sostenerse ~0,6 s para dispararse (barra de progreso en pantalla).
+It starts **disarmed** (nothing is triggered). Hold 🤘 (`rock`) for ~1 s to arm/disarm.
+A gesture has to be held for ~0.6 s before it fires (progress bar on screen).
 
-| Gesto | Mano derecha | Mano izquierda |
+| Gesture | Right hand | Left hand |
 |---|---|---|
-| ☝️ `point` (mantener) | Subir volumen | Bajar volumen |
-| 🤙 `call` | Silenciar | Silenciar |
-| ✌️ `victory` | Pestaña siguiente | Pestaña anterior |
-| 👍 `thumbs_up` | Play/Pausa | Play/Pausa |
-| 3 dedos `three` | Siguiente canción | Anterior canción |
-| 👌 `ok` | Captura (Win+Shift+S) | ídem |
-| 👎 `thumbs_down` | Mostrar escritorio | ídem |
+| ☝️ `point` (hold) | Volume up | Volume down |
+| 🤙 `call` | Mute | Mute |
+| ✌️ `victory` | Next tab | Previous tab |
+| 👍 `thumbs_up` | Play/Pause | Play/Pause |
+| 3 fingers `three` | Next track | Previous track |
+| 👌 `ok` | Screenshot (Win+Shift+S) | same |
+| 👎 `thumbs_down` | Show desktop | same |
 
-### Panel de diagnóstico
+### Diagnostics panel
 
-La ventana muestra en tiempo real todo lo que se detecta:
+The window shows everything that is detected, in real time:
 
-- **Vídeo anotado**: esqueleto de cada mano coloreado por dedo, caja con la mano y el gesto,
-  línea de pinza pulgar-índice y, con `i`, el número de cada uno de los 21 landmarks.
-- **Panel lateral**: armado/desarmado, fps y latencia de detección; por cada mano, confianza,
-  gesto, acción que dispararía (o por qué no: desarmado, sin acción, cooldown), progreso de
-  sostener y las **métricas de cada dedo** (ángulo y distancia) frente a su umbral; pinza y
-  dirección del pulgar; registro de eventos.
+- **Annotated video**: each hand's skeleton coloured by finger, a box with the hand and its
+  gesture, the thumb–index pinch line and, with `i`, the number of each of the 21 landmarks.
+- **Side panel**: armed/disarmed, fps and detection latency; for each hand, confidence, gesture,
+  the action it would fire (or why not: disarmed, unbound, cooldown), hold progress and the
+  **metrics of every finger** (angle and distance) against their thresholds; pinch and thumb
+  direction; event log.
 
-Teclas en la ventana: `q` salir · `a` armar · `t` siempre encima · `r` recargar config ·
-`i` números de landmarks · `p` mostrar/ocultar panel.
-`python main.py --no-preview` lo ejecuta sin ventana.
+Window keys: `q` quit · `a` arm · `t` always on top · `r` reload config ·
+`i` landmark numbers · `p` show/hide panel.
+`python main.py --no-preview` runs it without a window.
 
-## Usar el móvil como cámara (sin instalar apps)
+## Use your phone as the camera (no apps needed)
 
 ```bash
 python main.py --camera phone
 ```
 
-gesturedesk muestra un **código QR** en el terminal y en la ventana. Escanéalo con la cámara del
-iPhone (o Android): se abre una página en el navegador que envía la cámara del móvil al PC por la
-red local.
+gesturedesk shows a **QR code** in the terminal and in the window. Scan it with your iPhone (or
+Android) camera: a page opens in the browser and streams the phone's camera to the PC over the
+local network.
 
-1. Móvil y PC en la misma WiFi.
-2. La primera vez el navegador avisa del certificado (es uno autofirmado que gesturedesk genera
-   en `certs/`): en Safari, *Mostrar detalles → visitar este sitio web*.
-3. Pulsa **Iniciar** y permite la cámara. Mantén la página abierta; la pantalla no se bloquea sola.
+1. Phone and PC on the same Wi-Fi.
+2. The first time, the browser warns about the certificate (a self-signed one that gesturedesk
+   generates in `certs/`). In Safari: *Show Details → visit this website*.
+3. Tap **Start** and allow the camera. Keep the page open; the screen will not lock by itself.
 
-Si la página no carga, permite Python en el Firewall de Windows (redes privadas). Si el PC tiene
-varias redes (VPN, máquinas virtuales) y la IP del QR no es la buena, fíjala en `config.json`:
-`"phone": { "port": 8443, "host": "192.168.1.50" }`.
+If the page does not load, allow Python through Windows Firewall (private networks). If the PC
+has several networks (VPN, virtual machines) and the IP in the QR code is wrong, set it in
+`config.json`: `"phone": { "port": 8443, "host": "192.168.1.50" }`.
 
-<details><summary>Cómo funciona</summary>
+<details><summary>How it works</summary>
 
-La página usa `getUserMedia`, dibuja cada frame en un canvas y lo envía como JPEG con `fetch`
-(hasta 30 fps, máx. 2 peticiones en vuelo). El servidor (`phone.py`, solo librería estándar +
-`cryptography` para el certificado) decodifica el frame y lo entrega al bucle principal con la
-misma interfaz que `cv2.VideoCapture`. Un token aleatorio en la URL del QR impide que otros
-equipos de la red envíen frames. Se usa `fetch` y no WebSocket porque iOS Safari no aplica la
-excepción del certificado autofirmado a los WebSocket.
+The page uses `getUserMedia`, draws each frame on a canvas and sends it as a JPEG with `fetch`
+(up to 30 fps, at most 2 requests in flight). The server (`phone.py`, standard library only plus
+`cryptography` for the certificate) decodes the frame and hands it to the main loop through the
+same interface as `cv2.VideoCapture`. A random token in the QR URL prevents other devices on the
+network from sending frames. `fetch` is used instead of WebSocket because iOS Safari does not
+apply the self-signed certificate exception to WebSocket connections.
 </details>
 
-## Elegir cámara
+## Choosing a camera
 
 ```bash
-python main.py --list-cameras            # muestra el índice de cada cámara
-python main.py --camera 1                # usa la cámara 1
-python main.py --camera http://192.168.1.50:4747/video   # stream de red MJPEG/RTSP
+python main.py --list-cameras            # show the index of each camera
+python main.py --camera 1                # use camera 1
+python main.py --camera http://192.168.1.50:4747/video   # MJPEG/RTSP network stream
 ```
 
-Para dejarlo fijo, pon el índice, `"phone"` o la URL en `camera_index` de `config.json`.
-Si usas una app de webcam en el móvil, desactiva su modo espejo: gesturedesk ya voltea la imagen
-(si el HUD dice `Left` al levantar la mano derecha, está volteada dos veces).
+To make it permanent, put the index, `"phone"` or the URL in `camera_index` in `config.json`.
+If you use a webcam app on your phone, turn off its mirror mode: gesturedesk already mirrors the
+image (if the HUD says `L` when you raise your right hand, it is mirrored twice).
 
-## Configuración
+## Configuration
 
-Todo está en `config.json`. Cada binding admite un `label` opcional (el texto que se ve en el
-panel). Tipos de acción: `key`, `hotkey`, `type`, `command`, `open`.
-Gestos disponibles: `fist`, `open_palm`, `point`, `victory`, `three`, `four`, `rock`,
+Everything lives in `config.json`. Each binding accepts an optional `label` (the text shown in
+the panel). Action types: `key`, `hotkey`, `type`, `command`, `open`.
+Available gestures: `fist`, `open_palm`, `point`, `victory`, `three`, `four`, `rock`,
 `spiderman`, `call`, `L`, `thumbs_up`, `thumbs_down`, `pinch`, `ok`.
+
+Timing: `hold_seconds` (how long to hold before firing), `cooldown_seconds` (between actions),
+`repeat_seconds` per binding (repeat while held), `debounce_seconds` (a new gesture must persist
+this long before it counts) and `lost_hand_grace_seconds` (brief tracking losses are ignored).
 
 ## Tests
 
@@ -101,5 +104,6 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Los tests construyen manos sintéticas en 3D (cada dedo extendido o doblado, con rotaciones)
-y comprueban que `classify()` reconoce cada gesto sin necesidad de cámara.
+The tests build synthetic 3D hands (each finger extended or curled, with rotations) to check that
+`classify()` recognises every gesture without a camera, and cover the arming / hold / cooldown /
+debounce state machine.
