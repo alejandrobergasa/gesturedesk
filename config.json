@@ -1,0 +1,30 @@
+{
+  "camera_index": 0,
+  "phone": { "port": 8443, "host": null },
+  "width": 640,
+  "height": 480,
+  "max_hands": 2,
+  "start_armed": false,
+  "always_on_top": true,
+
+  "hold_seconds": 0.6,
+  "cooldown_seconds": 0.8,
+
+  "arm_toggle": { "gesture": "rock", "hand": "any", "hold_seconds": 1.2 },
+
+  "bindings": [
+    { "gesture": "point",       "hand": "Right", "action": { "type": "key", "key": "media_volume_up" },   "repeat_seconds": 0.12, "hold_seconds": 0.4 },
+    { "gesture": "point",       "hand": "Left",  "action": { "type": "key", "key": "media_volume_down" }, "repeat_seconds": 0.12, "hold_seconds": 0.4 },
+    { "gesture": "call",        "hand": "any",   "action": { "type": "key", "key": "media_volume_mute" } },
+
+    { "gesture": "victory",     "hand": "Right", "action": { "type": "hotkey", "keys": ["ctrl", "tab"] },          "repeat_seconds": 0.7 },
+    { "gesture": "victory",     "hand": "Left",  "action": { "type": "hotkey", "keys": ["ctrl", "shift", "tab"] }, "repeat_seconds": 0.7 },
+
+    { "gesture": "thumbs_up",   "hand": "any",   "action": { "type": "key", "key": "media_play_pause" } },
+    { "gesture": "three",       "hand": "Right", "action": { "type": "key", "key": "media_next" } },
+    { "gesture": "three",       "hand": "Left",  "action": { "type": "key", "key": "media_previous" } },
+
+    { "gesture": "ok",          "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "shift", "s"] } },
+    { "gesture": "thumbs_down", "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "d"] } }
+  ]
+}
