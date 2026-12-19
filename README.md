@@ -31,7 +31,19 @@ Un gesto tiene que sostenerse ~0,6 s para dispararse (barra de progreso en panta
 | 👌 `ok` | Captura (Win+Shift+S) | ídem |
 | 👎 `thumbs_down` | Mostrar escritorio | ídem |
 
-Teclas en la ventana: `q` salir · `a` armar · `t` siempre encima · `r` recargar config.
+### Panel de diagnóstico
+
+La ventana muestra en tiempo real todo lo que se detecta:
+
+- **Vídeo anotado**: esqueleto de cada mano coloreado por dedo, caja con la mano y el gesto,
+  línea de pinza pulgar-índice y, con `i`, el número de cada uno de los 21 landmarks.
+- **Panel lateral**: armado/desarmado, fps y latencia de detección; por cada mano, confianza,
+  gesto, acción que dispararía (o por qué no: desarmado, sin acción, cooldown), progreso de
+  sostener y las **métricas de cada dedo** (ángulo y distancia) frente a su umbral; pinza y
+  dirección del pulgar; registro de eventos.
+
+Teclas en la ventana: `q` salir · `a` armar · `t` siempre encima · `r` recargar config ·
+`i` números de landmarks · `p` mostrar/ocultar panel.
 `python main.py --no-preview` lo ejecuta sin ventana.
 
 ## Usar el móvil como cámara (sin instalar apps)
@@ -77,7 +89,8 @@ Si usas una app de webcam en el móvil, desactiva su modo espejo: gesturedesk ya
 
 ## Configuración
 
-Todo está en `config.json`. Tipos de acción: `key`, `hotkey`, `type`, `command`, `open`.
+Todo está en `config.json`. Cada binding admite un `label` opcional (el texto que se ve en el
+panel). Tipos de acción: `key`, `hotkey`, `type`, `command`, `open`.
 Gestos disponibles: `fist`, `open_palm`, `point`, `victory`, `three`, `four`, `rock`,
 `spiderman`, `call`, `L`, `thumbs_up`, `thumbs_down`, `pinch`, `ok`.
 
