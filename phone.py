@@ -17,6 +17,7 @@ Notes:
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import ipaddress
 import secrets
@@ -67,7 +68,7 @@ def _cert_covers(ip: str) -> bool:
         expires = cert.not_valid_after_utc
     except Exception:
         return False
-    still_valid = expires - dt.datetime.now(dt.timezone.utc) > dt.timedelta(days=7)
+    still_valid = expires - dt.datetime.now(dt.UTC) > dt.timedelta(days=7)
     return still_valid and ipaddress.ip_address(ip) in san.get_values_for_type(x509.IPAddress)
 
 
@@ -85,7 +86,7 @@ def ensure_cert(ip: str) -> None:
     ips = {ipaddress.ip_address(ip), ipaddress.ip_address("127.0.0.1")}
     san = x509.SubjectAlternativeName(
         [x509.DNSName("localhost")] + [x509.IPAddress(a) for a in sorted(ips, key=str)])
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(name)
@@ -134,10 +135,8 @@ def print_qr(text: str) -> None:
     chars = {(False, False): "█", (False, True): "▀", (True, False): "▄", (True, True): " "}
     lines = ["  " + "".join(chars[(bool(m[y, x]), bool(m[y + 1, x]))] for x in range(m.shape[1]))
              for y in range(0, m.shape[0], 2)]
-    try:
+    with contextlib.suppress(UnicodeEncodeError):  # console without UTF-8: the URL is enough
         print("\n".join(lines))
-    except UnicodeEncodeError:  # console without UTF-8: the URL is enough
-        pass
 
 
 # ---------------------------------------------------------------------- server
@@ -196,7 +195,7 @@ class _TLSServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # on Windows it would allow two servers on the same port
 
-    def __init__(self, addr, handler, ssl_ctx: ssl.SSLContext, camera: "PhoneCamera"):
+    def __init__(self, addr, handler, ssl_ctx: ssl.SSLContext, camera: PhoneCamera):
         super().__init__(addr, handler)
         self.ssl_ctx = ssl_ctx
         self.camera = camera

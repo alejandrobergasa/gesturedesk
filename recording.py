@@ -53,7 +53,7 @@ class Recorder:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # Line-buffered: every frame reaches the disk even if the app is killed.
-        self._f = open(self.path, "w", encoding="utf-8", buffering=1)
+        self._f = open(self.path, "w", encoding="utf-8", buffering=1)  # noqa: SIM115 (closed in close())
         self._t0: float | None = None
         self.frames = 0
         header = {"gesturedesk_recording": FORMAT_VERSION,

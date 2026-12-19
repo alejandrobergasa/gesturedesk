@@ -39,7 +39,7 @@ def _angle(a, b, c) -> float:
     n2 = math.sqrt(sum(v * v for v in v2))
     if n1 == 0 or n2 == 0:
         return 0.0
-    cos = sum(p * q for p, q in zip(v1, v2)) / (n1 * n2)
+    cos = sum(p * q for p, q in zip(v1, v2, strict=True)) / (n1 * n2)
     return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
 

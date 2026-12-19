@@ -92,7 +92,10 @@ squash merge once verified (`gh pr merge --squash --delete-branch`), then back t
 ```
 
 If the venv is missing or the folder moved: `py -3.11 -m venv .venv` and
-`.venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt`.
+`.venv\Scripts\python -m pip install -e ".[dev]"` (gives the `gesturedesk` command).
+Before committing: `.venv\Scripts\ruff check .` and `.venv\Scripts\python -m pytest -q` (CI runs both).
+Dependencies live in `pyproject.toml` **and** `requirements.txt`; `tests/test_packaging.py` fails if
+they drift or if a new top-level module is missing from `py-modules`.
 
 ## Status (2026-12-19)
 

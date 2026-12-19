@@ -7,9 +7,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_gestures import make_hand  # noqa: E402
+
 from main import App, process_hands  # noqa: E402
 from recording import DetectedHand, Landmark  # noqa: E402
-from test_gestures import make_hand  # noqa: E402
 
 CFG = {
     "hold_seconds": 0.6, "cooldown_seconds": 0.8, "debounce_seconds": 0.0,

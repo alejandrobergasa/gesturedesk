@@ -11,9 +11,11 @@ or your phone's camera.
 ```bash
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
-python main.py
+pip install -e .          # installs the dependencies and a `gesturedesk` command
+gesturedesk               # or: python main.py
 ```
+
+(`pip install -r requirements.txt` + `python main.py` also works.)
 
 The hand model (~8 MB) is downloaded automatically on first run.
 
@@ -132,12 +134,15 @@ Timing: `hold_seconds` (how long to hold before firing), `cooldown_seconds` (bet
 `repeat_seconds` per binding (repeat while held), `debounce_seconds` (a new gesture must persist
 this long before it counts) and `lost_hand_grace_seconds` (brief tracking losses are ignored).
 
-## Tests
+## Development
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -e ".[dev]"
+ruff check .
 python -m pytest
 ```
+
+CI runs both on every push and pull request (Windows, Python 3.11).
 
 The tests build synthetic 3D hands (each finger extended or curled, with rotations) to check that
 `classify()` recognises every gesture without a camera, and cover the arming / hold / cooldown /

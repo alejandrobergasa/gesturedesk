@@ -5,3 +5,7 @@ models/
 .pytest_cache/
 certs/
 recordings/
+*.egg-info/
+build/
+dist/
+.ruff_cache/
