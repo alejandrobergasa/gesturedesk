@@ -21,7 +21,7 @@ The hand model (~8 MB) is downloaded automatically on first run.
 
 ## Usage
 
-It starts **disarmed** (nothing is triggered). Hold 🤘 (`rock`) for ~1 s to arm/disarm.
+It starts **disarmed** (nothing is triggered). Hold 🤘 (`rock`) for ~0.8 s to arm/disarm.
 A gesture has to be held for ~0.3 s before it fires (progress bar on screen); tune
 `hold_seconds`, `cooldown_seconds` and `debounce_seconds` in `config.json` (lower = faster,
 but more accidental triggers).
@@ -35,6 +35,25 @@ but more accidental triggers).
 | 3 fingers `three` | Next track | Previous track |
 | 👌 `ok` | Screenshot (Win+Shift+S) | same |
 | 👎 `thumbs_down` | Show desktop | same |
+
+### Motion gestures (swipes)
+
+Besides holding a pose, you can **move** an open hand 🖐️ quickly in a straight line:
+
+| Swipe (open palm) | Action |
+|---|---|
+| ➡️ `swipe_right` | Forward (Alt+Right) |
+| ⬅️ `swipe_left` | Back (Alt+Left) |
+| ⬆️ `swipe_up` | Task view (Win+Tab) |
+| ⬇️ `swipe_down` | Minimize window (Win+Down) |
+
+Directions are as you see them (your right). A swipe fires as soon as it is made, no hold. The
+movement is measured in hand sizes, so it works at any distance from the camera; bringing the
+hand back is ignored for a moment (`refractory_seconds`), and a hand that is moving never builds
+up a hold, so poses only fire when the hand is still. The video shows the palm's trail and the
+swipe; the panel shows the hand speed. Tune it in the `motion` section of `config.json`
+(`min_travel`, `max_seconds`, `pose` — `null` allows any hand shape — or `"enabled": false`).
+Swipes can be bound per hand like any gesture, but cannot arm/disarm.
 
 ### Active zone
 

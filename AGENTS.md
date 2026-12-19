@@ -35,6 +35,7 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 | `model.py` | `ensure_model()`: atomic download to `.part`, zip check, corrupt files re-downloaded; `main.create_landmarker()` retries once if MediaPipe cannot load it |
 | `tray.py` | pystray icon on its own thread; menu clicks queued in `Tray.commands` (`arm`/`window`/`quit`) and drained by the main loop. Optional: failures fall back to no tray; disabled in `--replay` |
 | `cameras.py` | `list_sources()` (names via `cv2-enumerate-cameras`, DSHOW order = OpenCV index), `LiveCamera`: **one worker thread owns every capture** (OpenCV's DSHOW backend corrupts the heap if devices are opened/read from different threads) — reads into a latest-frame slot and runs requests (switch, thumbnails, reconnect); `state.json` remembers the picked camera; frozen-image detection |
+| `motion.py` | `MotionTracker` per hand (palm centre history): swipes = travel ≥ `min_travel` hand sizes within `max_seconds`, mostly straight, in `pose` (most of the stroke), then `refractory_seconds`; `speed()` in hand sizes/s. `process_hands` feeds it, calls `App.motion_gesture()` (fires at once, respects armed + global cooldown) and blanks the pose while `speed > still_speed` (status `moving`) |
 | `settings.py` | `load_config()` + `validate()`: every problem reported with its location (`bindings[3].action.keys[1]`); startup exits on errors, reload (`r`) keeps the previous config |
 | `actions.py` | `run_action()` / `describe_action()`: types `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
 | `config.json` | Camera, timings, arm gesture and `bindings` gesture+hand → action (optional `label`) |
@@ -51,6 +52,8 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
   arms/disarms; each gesture must be held `hold_seconds` (0.3 s, user asked for faster
   gestures) before firing; global cooldown;
   optional `repeat_seconds` for continuous actions (volume).
+- **Motion gestures** (user request): swipes fire immediately; a moving hand never builds a
+  hold, so a swipe made with an open palm does not also trigger the `open_palm` pose.
 - **Stability**: a raw gesture must persist `debounce_seconds` (0.05 s) to become stable; hands
   lost for less than `lost_hand_grace_seconds` (0.3 s) keep their hold state.
 - **Active zone** (`active_zone.max_y`, `min_hand_size`): `main.ignore_reason()` drops hands low in
@@ -124,7 +127,7 @@ they drift or if a new top-level module is missing from `py-modules`.
 - [x] CI (GitHub Actions, windows-latest, `.github/workflows/tests.yml`) + README badge.
 - [ ] Demo GIF for the README.
 - [ ] Continuous gestures: volume proportional to thumb–index distance, scroll by moving the hand.
-- [ ] Dynamic gestures (swipe left/right to switch tabs).
+- [x] Dynamic gestures: swipes (`motion.py`).
 - [x] System tray icon (pystray) + auto-disarm when idle.
 - [ ] Ask the user for real recordings (`recordings/` is git-ignored), tune thresholds and add
   trimmed ones as fixtures in `tests/fixtures/`.

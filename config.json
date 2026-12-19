@@ -17,6 +17,9 @@
 
   "active_zone": { "max_y": 0.8, "min_hand_size": 0.07 },
 
+  "motion": { "enabled": true, "pose": "open_palm", "min_travel": 1.6, "max_seconds": 0.45,
+              "straightness": 1.8, "refractory_seconds": 0.6, "still_speed": 3.0 },
+
   "arm_toggle": { "gesture": "rock", "hand": "any", "hold_seconds": 0.8 },
 
   "bindings": [
@@ -32,6 +35,11 @@
     { "gesture": "three",       "hand": "Left",  "action": { "type": "key", "key": "media_previous" }, "label": "Previous track" },
 
     { "gesture": "ok",          "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "shift", "s"] }, "label": "Screenshot" },
-    { "gesture": "thumbs_down", "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "d"] }, "label": "Show desktop" }
+    { "gesture": "thumbs_down", "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "d"] }, "label": "Show desktop" },
+
+    { "gesture": "swipe_right", "hand": "any",   "action": { "type": "hotkey", "keys": ["alt", "right"] }, "label": "Forward" },
+    { "gesture": "swipe_left",  "hand": "any",   "action": { "type": "hotkey", "keys": ["alt", "left"] }, "label": "Back" },
+    { "gesture": "swipe_up",    "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "tab"] }, "label": "Task view" },
+    { "gesture": "swipe_down",  "hand": "any",   "action": { "type": "hotkey", "keys": ["win", "down"] }, "label": "Minimize window" }
   ]
 }

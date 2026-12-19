@@ -33,7 +33,7 @@ dev = ["pytest>=8", "ruff>=0.8"]
 gesturedesk = "main:main"
 
 [tool.setuptools]
-py-modules = ["main", "cameras", "gestures", "actions", "hud", "phone", "recording", "settings", "model", "tray"]
+py-modules = ["main", "cameras", "motion", "gestures", "actions", "hud", "phone", "recording", "settings", "model", "tray"]
 
 [tool.ruff]
 line-length = 110
