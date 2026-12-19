@@ -32,6 +32,14 @@ A gesture has to be held for ~0.6 s before it fires (progress bar on screen).
 | 👌 `ok` | Screenshot (Win+Shift+S) | same |
 | 👎 `thumbs_down` | Show desktop | same |
 
+### Active zone
+
+To avoid false positives while you type, hands whose palm is in the bottom strip of the image
+(`active_zone.max_y`, 0.8 by default — usually your hands on the keyboard) and hands smaller than
+`active_zone.min_hand_size` (someone in the background) are **ignored**: they are drawn in grey
+with the reason, and the ignored strip is shaded. Raise your hand into the active area to
+gesture. The panel shows each hand's `size` to help tune it.
+
 ### Diagnostics panel
 
 The window shows everything that is detected, in real time:

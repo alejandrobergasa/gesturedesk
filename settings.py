@@ -81,6 +81,16 @@ def validate(cfg) -> list[str]:
     for key in ("debounce_seconds", "lost_hand_grace_seconds"):
         _positive(cfg, key, "", problems, allow_zero=True)
 
+    zone = cfg.get("active_zone")
+    if zone is not None:
+        if not isinstance(zone, dict):
+            problems.append("active_zone: must be an object")
+        else:
+            y = zone.get("max_y", 1.0)
+            if not (isinstance(y, (int, float)) and 0 < y <= 1):
+                problems.append(f"active_zone.max_y: must be between 0 and 1, got {y!r}")
+            _positive(zone, "min_hand_size", "active_zone.", problems, allow_zero=True)
+
     toggle = cfg.get("arm_toggle")
     if toggle is not None:
         if not isinstance(toggle, dict):

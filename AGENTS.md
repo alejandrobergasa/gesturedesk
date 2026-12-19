@@ -50,6 +50,9 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
   optional `repeat_seconds` for continuous actions (volume).
 - **Stability**: a raw gesture must persist `debounce_seconds` (0.08 s) to become stable; hands
   lost for less than `lost_hand_grace_seconds` (0.3 s) keep their hold state.
+- **Active zone** (`active_zone.max_y`, `min_hand_size`): `main.ignore_reason()` drops hands low in
+  the frame (keyboard) or too small (background) before `App.update`; they are still analysed and
+  drawn grey with the reason (`HoldInfo.status == "ignored"`).
 - The image is mirrored **before** detection: MediaPipe assumes a selfie image, so the
   Left/Right label matches the user's real hand.
 - Per-hand bindings: right/left do opposite actions (vol+/vol−, next/previous tab).

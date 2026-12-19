@@ -20,6 +20,7 @@ Keys (with the window focused):
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import time
 from collections import Counter, deque
@@ -259,19 +260,53 @@ def fit_frame(frame, width: int, height: int):
                               cv2.BORDER_CONSTANT, value=(0, 0, 0))
 
 
-def process_hands(app: App, detected: list[DetectedHand], now: float) -> list[HandView]:
-    """Gesture pipeline for one frame: analyse each hand and update the app state."""
+PALM = (0, 5, 9, 13, 17)  # wrist + finger bases
+
+
+def hand_size(lm_img, aspect: float) -> float:
+    """Wrist to middle-finger base distance, in units of the frame height."""
+    w, m = lm_img[0], lm_img[9]
+    return math.hypot((w.x - m.x) * aspect, w.y - m.y)
+
+
+def ignore_reason(cfg: dict, lm_img, size: float) -> str | None:
+    """Why a hand must not trigger anything (None if it is in the active zone).
+
+    Hands low in the frame are usually on the keyboard, and tiny hands belong to
+    someone far away: both are a source of false positives while working."""
+    zone = cfg.get("active_zone") or {}
+    palm_y = sum(lm_img[i].y for i in PALM) / len(PALM)
+    if palm_y > zone.get("max_y", 1.0):
+        return "below the active zone"
+    if size < zone.get("min_hand_size", 0.0):
+        return "too small / far away"
+    return None
+
+
+def process_hands(app: App, detected: list[DetectedHand], now: float,
+                  aspect: float = 4 / 3) -> list[HandView]:
+    """Gesture pipeline for one frame: analyse each hand and update the app state.
+
+    Hands outside the active zone are analysed and shown, but never reach the
+    state machine (and so cannot fire or keep a hold alive)."""
     present = set()
-    views: list[HandView] = []
+    active: list[HandView] = []
+    ignored: list[HandView] = []
     for d in detected:
+        analysis = analyze(d.lm_world, d.lm_img)
+        size = hand_size(d.lm_img, aspect)
+        reason = ignore_reason(app.cfg, d.lm_img, size)
+        if reason:
+            info = HoldInfo("ignored", action=reason, gesture=analysis.gesture, raw=analysis.gesture)
+            ignored.append(HandView(d.hand, d.score, analysis, info, d.lm_img, size))
+            continue
         if d.hand in present:  # two hands with the same label: skip the second
             continue
         present.add(d.hand)
-        analysis = analyze(d.lm_world, d.lm_img)
         info = app.update(d.hand, analysis.gesture, now)
-        views.append(HandView(d.hand, d.score, analysis, info, d.lm_img))
+        active.append(HandView(d.hand, d.score, analysis, info, d.lm_img, size))
     app.forget_missing(present, now)
-    return views
+    return ignored + active  # active last: it wins in the per-hand panel
 
 
 def camera_frames(cap, landmarker, source, width: int, height: int, phone_cfg: dict | None):
@@ -428,10 +463,11 @@ def main() -> int:
             if recorder:
                 recorder.write(detected, now)
             stats.det_ms = det_ms if not stats.det_ms else 0.9 * stats.det_ms + 0.1 * det_ms
-            hands = process_hands(app, detected, now)
+            hands = process_hands(app, detected, now, width / height)
             n_frames += 1
             for hv in hands:
-                counts[(hv.hand, hv.info.gesture)] += 1
+                ignored = hv.info.status == "ignored"
+                counts[(hv.hand, "(ignored)" if ignored else hv.info.gesture)] += 1
 
             fps_n += 1
             wall = time.monotonic()
