@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<title>gesturedesk · cámara</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #e8eaed;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  main { display: flex; flex-direction: column; gap: 12px; height: 100%; box-sizing: border-box;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 12px); }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+  #status { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: #2a2f36; }
+  #status.ok { background: #14532d; color: #bbf7d0; }
+  #status.err { background: #7f1d1d; color: #fecaca; }
+  .stage { position: relative; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; background: #000; }
+  video { width: 100%; height: 100%; object-fit: contain; }
+  video.mirror { transform: scaleX(-1); }
+  #hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; color: #9aa0a6; }
+  #hint[hidden] { display: none; }
+  #stats { min-height: 1.2em; font-size: 12px; color: #9aa0a6; text-align: center;
+    font-variant-numeric: tabular-nums; }
+  .controls { display: flex; gap: 8px; }
+  button { flex: 1; padding: 14px; border: 0; border-radius: 12px; background: #2a2f36;
+    color: inherit; font: inherit; font-weight: 600; }
+  button.primary { background: #2563eb; }
+  button:disabled { opacity: 0.4; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>gesturedesk</h1>
+    <span id="status">Listo</span>
+  </header>
+  <div class="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="hint">Pulsa «Iniciar» y permite el acceso a la cámara.<br>
+      Apoya el móvil frente a ti, con las manos dentro del encuadre.</div>
+  </div>
+  <div id="stats"></div>
+  <div class="controls">
+    <button id="start" class="primary">Iniciar</button>
+    <button id="flip" disabled>Cámara trasera</button>
+  </div>
+</main>
+<script>
+"use strict";
+// Captura la cámara y envía cada frame como JPEG a gesturedesk con fetch POST.
+// Se envía la imagen tal cual (sin espejo): el PC la voltea antes de detectar.
+const MAX_SIDE = 640, QUALITY = 0.7, MAX_FPS = 30, MAX_IN_FLIGHT = 2;
+
+const token = new URLSearchParams(location.search).get("t") || "";
+const $ = (id) => document.getElementById(id);
+const video = $("video"), statusEl = $("status"), statsEl = $("stats"), hint = $("hint");
+const startBtn = $("start"), flipBtn = $("flip");
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+
+let stream = null, facing = "user", running = false, wakeLock = null;
+let inFlight = 0, lastSent = 0, errors = 0, sentCount = 0, statsT = performance.now();
+
+function setStatus(text, cls = "") { statusEl.textContent = text; statusEl.className = cls; }
+function showHint(text) { hint.textContent = text; hint.hidden = false; }
+
+async function startCamera() {
+  stopCamera();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+    });
+  } catch (e) {
+    setStatus("Sin cámara", "err");
+    showHint("No se pudo abrir la cámara (" + e.name + "). Revisa el permiso en Ajustes › Safari › Cámara.");
+    return false;
+  }
+  video.srcObject = stream;
+  video.classList.toggle("mirror", facing === "user");
+  await video.play().catch(() => {});
+  hint.hidden = true;
+  return true;
+}
+
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+async function requestWakeLock() {
+  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+
+function post(blob) {
+  fetch("/frame?t=" + encodeURIComponent(token), {
+    method: "POST", body: blob, cache: "no-store", headers: { "Content-Type": "image/jpeg" },
+  }).then((r) => {
+    if (r.status === 403) { stop(); setStatus("Token inválido", "err"); showHint("Escanea de nuevo el QR del PC."); return; }
+    if (!r.ok) throw new Error(String(r.status));
+    errors = 0; sentCount++;
+    setStatus("Enviando", "ok");
+  }).catch(() => {
+    if (++errors > 3) setStatus("Sin conexión con el PC", "err");
+  }).finally(() => { inFlight--; });
+}
+
+function loop(now) {
+  if (!running) return;
+  requestAnimationFrame(loop);
+  if (now - statsT > 1000) {
+    statsEl.textContent = sentCount ? `${Math.round(sentCount * 1000 / (now - statsT))} fps · ${canvas.width}×${canvas.height}` : "";
+    sentCount = 0; statsT = now;
+  }
+  if (inFlight >= MAX_IN_FLIGHT || now - lastSent < 1000 / MAX_FPS || video.readyState < 2) return;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const s = Math.min(1, MAX_SIDE / Math.max(vw, vh));
+  const w = Math.round(vw * s), h = Math.round(vh * s);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.drawImage(video, 0, 0, w, h);
+  lastSent = now;
+  inFlight++;  // cuenta desde ya: toBlob es asíncrono
+  canvas.toBlob((blob) => { if (blob) post(blob); else inFlight--; }, "image/jpeg", QUALITY);
+}
+
+function stop() {
+  running = false;
+  stopCamera();
+  startBtn.textContent = "Iniciar";
+  flipBtn.disabled = true;
+  statsEl.textContent = "";
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+
+startBtn.addEventListener("click", async () => {
+  if (running) { stop(); setStatus("Pausado"); showHint("Pausado. Pulsa «Iniciar» para continuar."); return; }
+  if (!(await startCamera())) return;
+  running = true;
+  startBtn.textContent = "Parar";
+  flipBtn.disabled = false;
+  setStatus("Conectando…");
+  requestWakeLock();
+  requestAnimationFrame(loop);
+});
+
+flipBtn.addEventListener("click", async () => {
+  facing = facing === "user" ? "environment" : "user";
+  flipBtn.textContent = facing === "user" ? "Cámara trasera" : "Cámara frontal";
+  if (!(await startCamera())) stop();
+});
+
+// Al volver a Safari (iOS para la cámara en segundo plano) se reanuda solo.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !running) return;
+  requestWakeLock();
+  const live = stream && stream.getVideoTracks().some((t) => t.readyState === "live");
+  if (!live && !(await startCamera())) stop();
+});
+
+if (!window.isSecureContext || !navigator.mediaDevices) {
+  startBtn.disabled = true;
+  showHint("Esta página necesita HTTPS para acceder a la cámara. Ábrela con el QR del PC.");
+}
+</script>
+</body>
+</html>
