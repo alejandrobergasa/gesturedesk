@@ -30,27 +30,39 @@ def _press_combo(keys: list[str]) -> None:
         _kb.release(k)
 
 
+def describe_action(action: dict) -> str:
+    """Descripción corta de una acción, sin ejecutarla (para el HUD)."""
+    kind = action.get("type")
+    if kind in ("hotkey", "key"):
+        return "+".join(action.get("keys") or [action.get("key", "?")])
+    if kind == "type":
+        return f'escribir "{action.get("text", "")[:20]}"'
+    if kind == "command":
+        return f"cmd: {action.get('cmd', '')[:30]}"
+    if kind == "open":
+        return f"abrir: {action.get('target', '')[:30]}"
+    if kind == "print":
+        return action.get("text", "")
+    return f"? {kind}"
+
+
 def run_action(action: dict) -> str:
     """Ejecuta una acción y devuelve una descripción corta para mostrar en pantalla."""
     kind = action.get("type")
     if kind in ("hotkey", "key"):
-        keys = action.get("keys") or [action["key"]]
-        _press_combo(keys)
-        return "+".join(keys)
-    if kind == "type":
+        _press_combo(action.get("keys") or [action["key"]])
+    elif kind == "type":
         _kb.type(action["text"])
-        return f'escribir "{action["text"][:20]}"'
-    if kind == "command":
+    elif kind == "command":
         subprocess.Popen(action["cmd"], shell=True)
-        return f"cmd: {action['cmd'][:30]}"
-    if kind == "open":
+    elif kind == "open":
         target = action["target"]
         if target.startswith(("http://", "https://")):
             webbrowser.open(target)
         else:
             os.startfile(target)  # type: ignore[attr-defined]  (solo Windows)
-        return f"abrir: {target[:30]}"
-    if kind == "print":
+    elif kind == "print":
         print(action.get("text", ""))
-        return action.get("text", "")
-    raise ValueError(f"Tipo de acción desconocido: {kind!r}")
+    else:
+        raise ValueError(f"Tipo de acción desconocido: {kind!r}")
+    return describe_action(action)

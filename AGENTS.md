@@ -30,10 +30,12 @@ usuario trabaja: volumen, cambiar de pestaña, multimedia, capturas, atajos, com
 | Archivo | Rol |
 |---|---|
 | `main.py` | Bucle cámara → detección → `App.update` (armado, sostener, cooldown, repetición) → HUD |
-| `gestures.py` | `finger_states()` (dedos extendidos con world landmarks 3D: ángulo en PIP + distancia a muñeca; pulgar relativo al ancho de palma) y `classify()` → nombre de gesto |
+| `gestures.py` | `analyze()` → `HandAnalysis` (gesto, estados, métricas por dedo, pinza, pulgar); umbrales como constantes `THUMB_FAR_RATIO`… ; `finger_states()` (dedos extendidos con world landmarks 3D: ángulo en PIP + distancia a muñeca; pulgar relativo al ancho de palma) y `classify()` → nombre de gesto |
 | `actions.py` | `run_action()`: tipos `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
 | `config.json` | Cámara, tiempos, gesto de armado y `bindings` gesto+mano → acción |
+| `hud.py` | Interfaz: vídeo anotado + panel lateral (`render()`), `HoldInfo`/`HandView`/`Stats`. Fuentes Hershey = solo ASCII (`_ascii` quita tildes) |
 | `phone.py` + `web/phone.html` | Móvil como cámara vía navegador: servidor HTTPS (stdlib, cert autofirmado en `certs/`, token en URL), `PhoneCamera` imita `cv2.VideoCapture` |
+| `tests/test_app.py` | Máquina de estados de `App.update` (usa acciones `print`, tiempos base 1000 porque `last_fire` arranca en 0) |
 | `tests/test_gestures.py` | Tests de `classify()` con manos sintéticas 3D (`make_hand('01100', rotate_deg=…, pinch=…)`). `python -m pytest` |
 
 ## Decisiones de diseño (no romper)
@@ -44,7 +46,11 @@ usuario trabaja: volumen, cambiar de pestaña, multimedia, capturas, atajos, com
 - La imagen se voltea (espejo) **antes** de detectar: MediaPipe asume imagen tipo selfie, así la
   etiqueta Left/Right corresponde a la mano real del usuario.
 - Bindings por mano: derecha/izquierda hacen acciones opuestas (vol+/vol−, pestaña sig./ant.).
-- Teclas de la ventana: `q`/Esc salir, `a` armar, `t` siempre encima, `r` recargar config.
+- **La interfaz debe mostrar todo lo que se detecta en tiempo real** (petición del usuario): panel
+  con métricas por dedo vs umbral, estado de disparo de cada mano y eventos. `App.update` devuelve
+  `HoldInfo` (none/unbound/disarmed/toggle/holding/cooldown/fired/repeating).
+- Teclas de la ventana: `q`/Esc salir, `a` armar, `t` siempre encima, `r` recargar config,
+  `i` índices de landmarks, `p` panel.
   `--no-preview` para modo sin ventana.
 - Fuente de vídeo: `camera_index` (config) o `--camera` acepta índice (DirectShow en Windows) o URL
   (`CAP_FFMPEG`, buffer 1, reconexión tras 2 s sin frames). Todo frame se redimensiona a
