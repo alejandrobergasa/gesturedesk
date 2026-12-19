@@ -94,6 +94,8 @@ class App:
     last_fire: float = 0.0
     last_msg_t: float = 0.0
     events: deque = field(default_factory=lambda: deque(maxlen=20))  # (time, msg, kind)
+    idle_since: float | None = None            # armed and no active hand since...
+    idle_for: float = 0.0                      # seconds without an active hand while armed
 
     def find_binding(self, gesture: str, hand: str) -> dict | None:
         for b in self.cfg.get("bindings", []):
@@ -188,6 +190,18 @@ class App:
             self.notify(f"{gesture} ({side}) -> {binding.get('label') or desc}{suffix}", "action")
         except Exception as e:  # noqa: BLE001 - surface any action error
             self.notify(f"Error in {gesture}: {e}", "error")
+
+    def check_idle(self, now: float, hand_present: bool) -> None:
+        """Disarm after auto_disarm_seconds without any active hand (0 = never), so
+        an armed session left behind cannot fire hours later."""
+        limit = self.cfg.get("auto_disarm_seconds", 0)
+        if not self.armed or hand_present or self.idle_since is None:
+            self.idle_since, self.idle_for = now, 0.0
+            return
+        self.idle_for = now - self.idle_since
+        if limit and self.idle_for >= limit:
+            self.set_armed(False)
+            self.notify(f"auto-disarmed after {limit:g} s without hands", "arm")
 
     def forget_missing(self, present: set[str], now: float) -> None:
         """Forget hands unseen for more than lost_hand_grace_seconds
@@ -306,6 +320,7 @@ def process_hands(app: App, detected: list[DetectedHand], now: float,
         info = app.update(d.hand, analysis.gesture, now)
         active.append(HandView(d.hand, d.score, analysis, info, d.lm_img, size))
     app.forget_missing(present, now)
+    app.check_idle(now, bool(present))
     return ignored + active  # active last: it wins in the per-hand panel
 
 
@@ -392,6 +407,7 @@ def main() -> int:
                         help="replay a recording instead of using a camera (implies --dry-run)")
     parser.add_argument("--dry-run", action="store_true",
                         help="log actions instead of running them")
+    parser.add_argument("--no-tray", action="store_true", help="do not show the tray icon")
     args = parser.parse_args()
 
     if args.list_cameras:
@@ -441,15 +457,38 @@ def main() -> int:
     on_top = cfg.get("always_on_top", True)
     show_panel, show_indices = True, False
     canvas_size = None
-    if preview:
+    window_open = False
+
+    def open_window() -> None:
+        nonlocal window_open, canvas_size
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
+        window_open, canvas_size = True, None
+
+    def close_window() -> None:
+        nonlocal window_open
+        cv2.destroyWindow(WINDOW)
+        cv2.waitKey(1)  # let HighGUI process the close
+        window_open = False
+
+    if preview:
+        open_window()
+
+    tray = None
+    if cfg.get("tray", True) and not args.no_tray and not args.replay:
+        try:
+            from tray import Tray
+            tray = Tray(lambda: app.armed, lambda: window_open)
+        except Exception as e:  # noqa: BLE001 - the tray is optional
+            print(f"Tray icon unavailable ({e}); continuing without it.")
 
     toggle = cfg.get("arm_toggle", {}).get("gesture", "?")
     app.notify(f"Ready. {'ARMED' if app.armed else 'DISARMED'} - "
                f"hold '{toggle}' to arm/disarm.")
     if recorder:
         app.notify(f"Recording landmarks to {args.record}")
+    if tray and not window_open:
+        print("Running in the background: use the tray icon to show the window or quit.")
 
     modes = [m for m, on in (("REC", recorder), ("REPLAY", args.replay),
                              ("DRY RUN", app.dry_run and not args.replay)) if on]
@@ -474,7 +513,23 @@ def main() -> int:
             if wall - fps_t >= 0.5:
                 stats.fps, fps_t, fps_n = fps_n / (wall - fps_t), wall, 0
 
-            if preview:
+            if tray:
+                quit_requested = False
+                while not tray.commands.empty():
+                    cmd = tray.commands.get()
+                    if cmd == "arm":
+                        app.set_armed(not app.armed)
+                    elif cmd == "window" and window_open:
+                        close_window()
+                    elif cmd == "window":
+                        open_window()
+                    elif cmd == "quit":
+                        quit_requested = True
+                tray.refresh()
+                if quit_requested:
+                    break
+
+            if window_open:
                 canvas = hud.render(frame, app, hands, stats, show_indices, show_panel)
                 if canvas.shape[:2] != canvas_size:
                     canvas_size = canvas.shape[:2]
@@ -502,10 +557,14 @@ def main() -> int:
                             print(f"  config.json: {problem}")
                         app.notify(f"config.json invalid, kept previous: {e.problems[0]}", "error")
                 if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
-                    break
+                    if not tray:
+                        break  # closing the window quits...
+                    window_open = False  # ...unless the tray keeps the app alive
     except KeyboardInterrupt:
         pass
     finally:
+        if tray:
+            tray.stop()
         frames.close()  # releases the camera and the detector
         if recorder:
             recorder.close()

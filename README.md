@@ -51,9 +51,16 @@ The window shows everything that is detected, in real time:
   **metrics of every finger** (angle and distance) against their thresholds; pinch and thumb
   direction; event log.
 
+### Running in the background
+
+A tray icon (green = armed, red = disarmed) lets you arm/disarm, show or hide the window and
+quit. With the tray, closing the window keeps gesturedesk running; start it hidden with
+`python main.py --no-preview`. `--no-tray` (or `"tray": false`) disables it.
+For safety it **disarms itself after 5 minutes without hands** (`auto_disarm_seconds`, 0 = never);
+the window warns you before it happens.
+
 Window keys: `q` quit · `a` arm · `t` always on top · `r` reload config ·
 `i` landmark numbers · `p` show/hide panel.
-`python main.py --no-preview` runs it without a window.
 
 ## Use your phone as the camera (no apps needed)
 

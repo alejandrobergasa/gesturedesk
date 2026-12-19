@@ -6,6 +6,8 @@
   "max_hands": 2,
   "start_armed": false,
   "always_on_top": true,
+  "tray": true,
+  "auto_disarm_seconds": 300,
 
   "hold_seconds": 0.6,
   "cooldown_seconds": 0.8,

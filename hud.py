@@ -305,6 +305,10 @@ def render(frame, app, hands: list[HandView], stats: Stats,
         _, msg, kind = recent
         ecol = {"action": GREEN, "arm": CYAN, "error": RED}.get(kind, YELLOW)
         text(canvas, _clip(msg, 52), (12, sy), 0.6, ecol, 2)
+    elif app.armed and app.idle_for >= 10 and app.cfg.get("auto_disarm_seconds", 0):
+        left = app.cfg["auto_disarm_seconds"] - app.idle_for
+        text(canvas, f"No hands for {app.idle_for:.0f} s - auto-disarm in {max(left, 0):.0f} s",
+             (12, sy), 0.45, ORANGE)
     else:
         toggle = app.cfg.get("arm_toggle", {})
         text(canvas, f"Hold '{toggle.get('gesture', '?')}' for "

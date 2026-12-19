@@ -114,3 +114,23 @@ def test_short_hand_loss_keeps_hold():
     app.forget_missing(set(), T + 1.45)                    # lost for 0.15 s < 0.3 s grace
     assert "Left" in app.holds
     assert app.update("Left", "victory", T + 1.65).status == "fired"
+
+
+def test_auto_disarm_after_idle():
+    app = App(cfg={**CFG, "auto_disarm_seconds": 60}, armed=True)
+    app.check_idle(T, hand_present=False)          # starts the idle timer
+    app.check_idle(T + 30, hand_present=True)      # a hand resets it to T+30
+    app.check_idle(T + 80, hand_present=False)
+    assert app.armed and abs(app.idle_for - 50) < 1e-6
+    app.check_idle(T + 89, hand_present=False)     # 59 s idle: still armed
+    assert app.armed
+    app.check_idle(T + 91, hand_present=False)     # 61 s idle: disarmed
+    assert not app.armed
+    assert any("auto-disarmed" in m for _, m, _k in app.events)
+
+
+def test_auto_disarm_disabled_by_default():
+    app = App(cfg=CFG, armed=True)
+    app.check_idle(T, hand_present=False)
+    app.check_idle(T + 10_000, hand_present=False)
+    assert app.armed

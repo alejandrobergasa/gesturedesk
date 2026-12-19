@@ -33,6 +33,7 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 | `main.py` | Frame sources `camera_frames()` / `replay_frames()` yield `(frame, detected, det_ms, now)` → `process_hands()` → `App.update` (debounce, arming, hold, cooldown, repeat) → HUD. `--record`, `--replay` (recording clock, always dry run, summary), `--dry-run` |
 | `gestures.py` | `analyze()` → `HandAnalysis` (gesture, finger states, per-finger metrics, pinch, thumb direction); thresholds as constants (`THUMB_FAR_RATIO`, …); `finger_states()` uses 3D world landmarks (PIP angle + distance to wrist; thumb relative to palm width); `classify()` → gesture name |
 | `model.py` | `ensure_model()`: atomic download to `.part`, zip check, corrupt files re-downloaded; `main.create_landmarker()` retries once if MediaPipe cannot load it |
+| `tray.py` | pystray icon on its own thread; menu clicks queued in `Tray.commands` (`arm`/`window`/`quit`) and drained by the main loop. Optional: failures fall back to no tray; disabled in `--replay` |
 | `settings.py` | `load_config()` + `validate()`: every problem reported with its location (`bindings[3].action.keys[1]`); startup exits on errors, reload (`r`) keeps the previous config |
 | `actions.py` | `run_action()` / `describe_action()`: types `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
 | `config.json` | Camera, timings, arm gesture and `bindings` gesture+hand → action (optional `label`) |
@@ -53,6 +54,9 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 - **Active zone** (`active_zone.max_y`, `min_hand_size`): `main.ignore_reason()` drops hands low in
   the frame (keyboard) or too small (background) before `App.update`; they are still analysed and
   drawn grey with the reason (`HoldInfo.status == "ignored"`).
+- **Background mode**: the window can be closed/hidden and reopened from the tray (`open_window`/
+  `close_window` in `main`); without a tray, closing the window quits. `App.check_idle()` disarms
+  after `auto_disarm_seconds` (300) without an active hand.
 - The image is mirrored **before** detection: MediaPipe assumes a selfie image, so the
   Left/Right label matches the user's real hand.
 - Per-hand bindings: right/left do opposite actions (vol+/vol−, next/previous tab).
@@ -107,7 +111,7 @@ If the venv is missing or the folder moved: `py -3.11 -m venv .venv` and
 - [ ] Demo GIF for the README.
 - [ ] Continuous gestures: volume proportional to thumb–index distance, scroll by moving the hand.
 - [ ] Dynamic gestures (swipe left/right to switch tabs).
-- [ ] System tray icon (pystray) to run in the background without a window.
+- [x] System tray icon (pystray) + auto-disarm when idle.
 - [ ] Ask the user for real recordings (`recordings/` is git-ignored), tune thresholds and add
   trimmed ones as fixtures in `tests/fixtures/`.
 - [ ] Optional: the phone runs MediaPipe JS and sends only landmarks.

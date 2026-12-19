@@ -78,7 +78,10 @@ def validate(cfg) -> list[str]:
     problems: list[str] = []
     for key in ("hold_seconds", "cooldown_seconds", "width", "height", "max_hands"):
         _positive(cfg, key, "", problems)
-    for key in ("debounce_seconds", "lost_hand_grace_seconds"):
+    for key in ("tray", "start_armed", "always_on_top"):
+        if key in cfg and not isinstance(cfg[key], bool):
+            problems.append(f"{key}: must be true or false, got {cfg[key]!r}")
+    for key in ("debounce_seconds", "lost_hand_grace_seconds", "auto_disarm_seconds"):
         _positive(cfg, key, "", problems, allow_zero=True)
 
     zone = cfg.get("active_zone")
