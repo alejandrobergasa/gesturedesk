@@ -9,6 +9,8 @@
 
   "hold_seconds": 0.6,
   "cooldown_seconds": 0.8,
+  "debounce_seconds": 0.08,
+  "lost_hand_grace_seconds": 0.3,
 
   "arm_toggle": { "gesture": "rock", "hand": "any", "hold_seconds": 1.2 },
 

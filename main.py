@@ -58,11 +58,14 @@ def load_config() -> dict:
 
 @dataclass
 class HoldState:
-    """Seguimiento de cuánto tiempo se mantiene un gesto en una mano."""
-    gesture: str | None = None
+    """Seguimiento de cuánto tiempo se mantiene un gesto (estable) en una mano."""
+    gesture: str | None = None      # gesto estable (tras el antirrebote)
     since: float = 0.0
     fired_at: float = 0.0
     fired: bool = False
+    candidate: str | None = None    # gesto crudo que aspira a sustituir al estable
+    candidate_since: float = 0.0
+    last_seen: float = 0.0
 
 
 @dataclass
@@ -94,9 +97,28 @@ class App:
         self.armed = armed
         self.notify("ARMADO" if armed else "DESARMADO", "arm")
 
-    def update(self, hand: str, gesture: str | None, now: float) -> HoldInfo:
+    def _debounce(self, st: HoldState, raw: str | None, now: float) -> str | None:
+        """Un gesto nuevo debe verse durante debounce_seconds para volverse estable;
+        así un parpadeo de un frame no reinicia el tiempo de sostener."""
+        if raw == st.gesture:
+            st.candidate = raw
+            return raw
+        if raw != st.candidate:
+            st.candidate, st.candidate_since = raw, now
+        if now - st.candidate_since >= self.cfg.get("debounce_seconds", 0.08):
+            return raw
+        return st.gesture
+
+    def update(self, hand: str, raw: str | None, now: float) -> HoldInfo:
         """Actualiza el estado de la mano y devuelve qué está pasando con su gesto."""
         st = self.holds.setdefault(hand, HoldState())
+        st.last_seen = now
+        gesture = self._debounce(st, raw, now)
+        info = self._hold(st, hand, gesture, now)
+        info.gesture, info.raw = gesture, raw
+        return info
+
+    def _hold(self, st: HoldState, hand: str, gesture: str | None, now: float) -> HoldInfo:
         if gesture != st.gesture:
             st.gesture, st.since, st.fired = gesture, now, False
         if gesture is None:
@@ -145,9 +167,12 @@ class App:
         except Exception as e:  # noqa: BLE001 - mostrar cualquier error de acción
             self.notify(f"Error en {gesture}: {e}", "error")
 
-    def forget_missing(self, present: set[str]) -> None:
-        for h in list(self.holds):
-            if h not in present:
+    def forget_missing(self, present: set[str], now: float) -> None:
+        """Olvida las manos que llevan más de lost_hand_grace_seconds sin verse
+        (MediaPipe pierde la mano algún frame suelto: no reiniciar por eso)."""
+        grace = self.cfg.get("lost_hand_grace_seconds", 0.3)
+        for h, st in list(self.holds.items()):
+            if h not in present and now - st.last_seen > grace:
                 del self.holds[h]
 
 
@@ -310,7 +335,7 @@ def main() -> int:
                 analysis = analyze(lm_world, lm_img)
                 info = app.update(hand, analysis.gesture, now)
                 hands.append(HandView(hand, handed[0].score, analysis, info, lm_img))
-            app.forget_missing(present)
+            app.forget_missing(present, now)
 
             fps_n += 1
             if now - fps_t >= 0.5:
