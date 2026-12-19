@@ -11,6 +11,8 @@ from main import App  # noqa: E402
 CFG = {
     "hold_seconds": 0.6,
     "cooldown_seconds": 0.8,
+    "debounce_seconds": 0.0,   # los tests de temporización no usan antirrebote
+    "lost_hand_grace_seconds": 0.3,
     "arm_toggle": {"gesture": "rock", "hand": "any", "hold_seconds": 1.2},
     "bindings": [
         {"gesture": "point", "hand": "Right", "label": "Vol +",
@@ -80,3 +82,35 @@ def test_toggle_arms_and_disarms():
     app.update("Left", "rock", T + 3.2)
     app.update("Left", "rock", T + 4.5)
     assert not app.armed
+
+
+def test_debounce_ignores_single_frame_flicker():
+    app = App(cfg={**CFG, "debounce_seconds": 0.1}, armed=True)
+    app.update("Left", "victory", T)
+    info = app.update("Left", "victory", T + 0.1)          # se vuelve estable
+    assert info.gesture == "victory"
+    info = app.update("Left", "three", T + 0.4)            # parpadeo de un frame
+    assert info.gesture == "victory" and info.raw == "three"
+    info = app.update("Left", "victory", T + 0.43)
+    assert app.update("Left", "victory", T + 0.75).status == "fired"  # sostener no se reinició
+    assert len(fired(app)) == 1
+
+
+def test_debounce_accepts_persistent_change():
+    app = App(cfg={**CFG, "debounce_seconds": 0.1}, armed=True)
+    app.update("Left", "victory", T)
+    app.update("Left", "victory", T + 0.1)
+    app.update("Left", "fist", T + 0.2)
+    assert app.update("Left", "fist", T + 0.31).gesture == "fist"
+
+
+def test_short_hand_loss_keeps_hold():
+    app = App(cfg=CFG, armed=True)
+    app.update("Left", "victory", T)
+    app.forget_missing(set(), T + 0.4)                     # 0.4 s sin verla? no: last_seen=T
+    assert "Left" not in app.holds
+    app.update("Left", "victory", T + 1.0)
+    app.update("Left", "victory", T + 1.3)
+    app.forget_missing(set(), T + 1.45)                    # perdida 0.15 s < 0.3 s
+    assert "Left" in app.holds
+    assert app.update("Left", "victory", T + 1.65).status == "fired"

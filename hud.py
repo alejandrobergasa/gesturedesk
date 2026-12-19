@@ -44,6 +44,8 @@ class HoldInfo:
     held: float = 0.0
     need: float = 0.0
     action: str = ""
+    gesture: str | None = None   # gesto estable (el que cuenta para disparar)
+    raw: str | None = None       # gesto del frame actual, antes del antirrebote
 
 
 @dataclass
@@ -136,7 +138,7 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
         x1, y1 = min(max(xs) + 14, w - 1), min(max(ys) + 14, h - 1)
         col = HAND_COLORS.get(hv.hand, TEXT)
         cv2.rectangle(frame, (x0, y0), (x1, y1), col, 1, cv2.LINE_AA)
-        label = f"{'Der' if hv.hand == 'Right' else 'Izq'}: {a.gesture or '-'}"
+        label = f"{'Der' if hv.hand == 'Right' else 'Izq'}: {hv.info.gesture or '-'}"
         (tw, th), _ = cv2.getTextSize(label, FONT, 0.5, 1)
         ly = y0 - 6 if y0 - th - 10 > 0 else y1 + th + 8
         cv2.rectangle(frame, (x0, ly - th - 5), (x0 + tw + 8, ly + 4), col, -1)
@@ -171,7 +173,10 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
 
     a, info = hv.analysis, hv.info
     text(p, f"{hv.score * 100:.0f}%", (tx + title_w + 8, y0 + 22), 0.4, DIM)
-    text_right(p, a.gesture or "-", x0 + w - 10, y0 + 24, 0.7, YELLOW if a.gesture else DIM, 2)
+    stable = info.gesture
+    text_right(p, stable or "-", x0 + w - 10, y0 + 24, 0.7, YELLOW if stable else DIM, 2)
+    if info.raw != stable:  # el gesto del frame aún no ha pasado el antirrebote
+        text_right(p, f"viendo: {info.raw or '-'}", x0 + w - 10, y0 + 44, 0.38, ORANGE)
 
     # Acción y progreso.
     if info.status == "none":
