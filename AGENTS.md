@@ -30,12 +30,14 @@ works: volume, switching tabs, media, screenshots, shortcuts, commands, URLs.
 
 | File | Role |
 |---|---|
-| `main.py` | Loop camera → detection → `App.update` (debounce, arming, hold, cooldown, repeat) → HUD |
+| `main.py` | Frame sources `camera_frames()` / `replay_frames()` yield `(frame, detected, det_ms, now)` → `process_hands()` → `App.update` (debounce, arming, hold, cooldown, repeat) → HUD. `--record`, `--replay` (recording clock, always dry run, summary), `--dry-run` |
 | `gestures.py` | `analyze()` → `HandAnalysis` (gesture, finger states, per-finger metrics, pinch, thumb direction); thresholds as constants (`THUMB_FAR_RATIO`, …); `finger_states()` uses 3D world landmarks (PIP angle + distance to wrist; thumb relative to palm width); `classify()` → gesture name |
 | `actions.py` | `run_action()` / `describe_action()`: types `key`, `hotkey`, `type`, `command`, `open`, `print` (pynput) |
 | `config.json` | Camera, timings, arm gesture and `bindings` gesture+hand → action (optional `label`) |
 | `hud.py` | UI: annotated video + side panel (`render()`), `HoldInfo`/`HandView`/`Stats`. Hershey fonts are ASCII-only (`_ascii` strips accents) |
 | `phone.py` + `web/phone.html` | Phone as camera through the browser: HTTPS server (stdlib, self-signed cert in `certs/`, token in the URL); `PhoneCamera` mimics `cv2.VideoCapture` |
+| `recording.py` | `Recorder` / `load_recording` (JSONL, landmarks only, line-buffered), `DetectedHand`, `Landmark` |
+| `tests/test_recording.py` | Round trip + replay through `process_hands` in dry run |
 | `tests/test_app.py` | `App.update` state machine (uses `print` actions; time base 1000 because `last_fire` starts at 0) |
 | `tests/test_gestures.py` | `classify()` with synthetic 3D hands (`make_hand('01100', rotate_deg=…, pinch=…)`) |
 
@@ -95,11 +97,12 @@ If the venv is missing or the folder moved: `py -3.11 -m venv .venv` and
 
 - [ ] Test with the real camera and tune thresholds.
 - [ ] Test `--camera phone` with the real iPhone (Safari cert warning, latency, L/R mirroring).
-- [ ] Record/replay landmark sessions (`--record`, `--replay`) and a `--dry-run` mode.
+- [x] Record/replay landmark sessions (`--record`, `--replay`) and a `--dry-run` mode.
 - [x] CI (GitHub Actions, windows-latest, `.github/workflows/tests.yml`) + README badge.
 - [ ] Demo GIF for the README.
 - [ ] Continuous gestures: volume proportional to thumb–index distance, scroll by moving the hand.
 - [ ] Dynamic gestures (swipe left/right to switch tabs).
 - [ ] System tray icon (pystray) to run in the background without a window.
-- [ ] Tests with landmarks recorded from the real camera (JSON fixtures).
+- [ ] Ask the user for real recordings (`recordings/` is git-ignored), tune thresholds and add
+  trimmed ones as fixtures in `tests/fixtures/`.
 - [ ] Optional: the phone runs MediaPipe JS and sends only landmarks.

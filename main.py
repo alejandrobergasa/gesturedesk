@@ -7,6 +7,9 @@ Usage:
     python main.py --camera 1                # use another camera
     python main.py --camera http://IP:4747/video   # network stream (MJPEG/RTSP)
     python main.py --camera phone            # phone through the browser (scan the QR)
+    python main.py --record session.jsonl    # also save the detected landmarks
+    python main.py --replay session.jsonl    # replay a recording (no camera, dry run)
+    python main.py --dry-run                 # log actions instead of running them
 
 Keys (with the window focused):
     q / Esc  quit            a  arm/disarm
@@ -21,12 +24,13 @@ import json
 import sys
 import time
 import urllib.request
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
 import mediapipe as mp
+import numpy as np
 from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
@@ -34,6 +38,7 @@ import hud
 from actions import describe_action, run_action
 from gestures import analyze
 from hud import HandView, HoldInfo, Stats
+from recording import DetectedHand, Recorder, load_recording
 
 ROOT = Path(__file__).parent
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
@@ -72,6 +77,7 @@ class HoldState:
 class App:
     cfg: dict
     armed: bool = False
+    dry_run: bool = False                      # log actions instead of running them
     holds: dict = field(default_factory=dict)  # "Left"/"Right" -> HoldState
     last_fire: float = 0.0
     last_msg_t: float = 0.0
@@ -162,8 +168,12 @@ class App:
         self.last_fire = now
         side = "R" if hand == "Right" else "L"
         try:
-            desc = run_action(binding["action"])
-            self.notify(f"{gesture} ({side}) -> {binding.get('label') or desc}", "action")
+            if self.dry_run:
+                desc = describe_action(binding["action"])
+                suffix = " [dry run]"
+            else:
+                desc, suffix = run_action(binding["action"]), ""
+            self.notify(f"{gesture} ({side}) -> {binding.get('label') or desc}{suffix}", "action")
         except Exception as e:  # noqa: BLE001 - surface any action error
             self.notify(f"Error in {gesture}: {e}", "error")
 
@@ -238,61 +248,27 @@ def fit_frame(frame, width: int, height: int):
                               cv2.BORDER_CONSTANT, value=(0, 0, 0))
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Control your computer with hand gestures")
-    parser.add_argument("--no-preview", action="store_true", help="do not show the window")
-    parser.add_argument("--camera", metavar="N|URL|phone",
-                        help="camera index, stream URL or 'phone' (overrides camera_index)")
-    parser.add_argument("--list-cameras", action="store_true",
-                        help="list available cameras and exit")
-    args = parser.parse_args()
+def process_hands(app: App, detected: list[DetectedHand], now: float) -> list[HandView]:
+    """Gesture pipeline for one frame: analyse each hand and update the app state."""
+    present = set()
+    views: list[HandView] = []
+    for d in detected:
+        if d.hand in present:  # two hands with the same label: skip the second
+            continue
+        present.add(d.hand)
+        analysis = analyze(d.lm_world, d.lm_img)
+        info = app.update(d.hand, analysis.gesture, now)
+        views.append(HandView(d.hand, d.score, analysis, info, d.lm_img))
+    app.forget_missing(present, now)
+    return views
 
-    if args.list_cameras:
-        list_cameras()
-        return 0
 
-    ensure_model()
-    cfg = load_config()
-    app = App(cfg=cfg, armed=cfg.get("start_armed", False))
-
-    options = vision.HandLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
-        running_mode=vision.RunningMode.VIDEO,
-        num_hands=cfg.get("max_hands", 2),
-        min_hand_detection_confidence=0.6,
-        min_hand_presence_confidence=0.5,
-        min_tracking_confidence=0.5,
-    )
-    landmarker = vision.HandLandmarker.create_from_options(options)
-
-    source = parse_source(args.camera if args.camera is not None else cfg.get("camera_index", 0))
-    width, height = cfg.get("width", 640), cfg.get("height", 480)
+def camera_frames(cap, landmarker, source, width: int, height: int, phone_cfg: dict | None):
+    """Yield (frame, detected_hands, detection_ms, now) from a live camera."""
     is_stream = isinstance(source, str) and source != "phone"
-    cap = open_camera(source, width, height, cfg.get("phone"))
-    if not cap.isOpened():
-        print(f"Could not open camera {source!r}. "
-              "Try --list-cameras or another camera_index in config.json.")
-        landmarker.close()
-        return 1
-
-    preview = not args.no_preview
-    on_top = cfg.get("always_on_top", True)
-    show_panel, show_indices = True, False
-    canvas_size = None
-    if preview:
-        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
-        cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
-
-    toggle = cfg.get("arm_toggle", {}).get("gesture", "?")
-    app.notify(f"Ready. {'ARMED' if app.armed else 'DISARMED'} - "
-               f"hold '{toggle}' to arm/disarm.")
-
     t0 = time.monotonic()
     last_ts = -1
-    fps, fps_t, fps_n = 0.0, time.monotonic(), 0
     lost_since = 0.0
-    stats = Stats(source=str(source), size=(width, height))
-
     try:
         while True:
             ok, frame = cap.read()
@@ -301,7 +277,7 @@ def main() -> int:
                 if is_stream and time.monotonic() - lost_since > 2.0:
                     print("Stream lost, reconnecting...")
                     cap.release()
-                    cap = open_camera(source, width, height, cfg.get("phone"))
+                    cap = open_camera(source, width, height, phone_cfg)
                     lost_since = time.monotonic()
                 else:
                     time.sleep(0.05)
@@ -320,27 +296,133 @@ def main() -> int:
             t_det = time.perf_counter()
             result = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
             det_ms = (time.perf_counter() - t_det) * 1000
-            stats.det_ms = det_ms if not stats.det_ms else 0.9 * stats.det_ms + 0.1 * det_ms
+            detected = [DetectedHand(handed[0].category_name, handed[0].score, lm_img, lm_world)
+                        for lm_img, lm_world, handed in zip(result.hand_landmarks,
+                                                            result.hand_world_landmarks,
+                                                            result.handedness)]
+            yield frame, detected, det_ms, time.monotonic()
+    finally:
+        cap.release()
+        landmarker.close()
 
-            now = time.monotonic()
-            present = set()
-            hands: list[HandView] = []
-            for lm_img, lm_world, handed in zip(result.hand_landmarks,
-                                                result.hand_world_landmarks,
-                                                result.handedness):
-                hand = handed[0].category_name  # "Left" / "Right"
-                if hand in present:  # two hands with the same label: skip the second
-                    continue
-                present.add(hand)
-                analysis = analyze(lm_world, lm_img)
-                info = app.update(hand, analysis.gesture, now)
-                hands.append(HandView(hand, handed[0].score, analysis, info, lm_img))
-            app.forget_missing(present, now)
+
+def replay_frames(frames, width: int, height: int, realtime: bool):
+    """Yield (frame, detected_hands, 0, now) from a recording.
+
+    `now` follows the recording's own clock, so holds and cooldowns behave exactly
+    as they did live even when replaying faster than real time."""
+    base = time.monotonic()
+    blank = np.full((height, width, 3), (40, 34, 30), np.uint8)
+    total = frames[-1].t if frames else 0.0
+    for fr in frames:
+        if realtime:
+            delay = fr.t - (time.monotonic() - base)
+            if delay > 0:
+                time.sleep(delay)
+        frame = blank.copy()
+        hud.text(frame, f"REPLAY  {fr.t:6.2f} / {total:.2f} s", (12, height - 14), 0.5, hud.CYAN)
+        yield frame, fr.hands, 0.0, base + fr.t
+
+
+def print_summary(counts: Counter, app: App, frames: int) -> None:
+    print(f"\nReplay summary ({frames} frames)")
+    for (hand, gesture), n in sorted(counts.items(), key=lambda kv: (kv[0][0], -kv[1])):
+        print(f"  {hand:<5} {gesture or '-':<12} {n:5d} frames  {100 * n / max(frames, 1):5.1f}%")
+    actions = [msg for _, msg, kind in app.events if kind == "action"]
+    print(f"  actions fired: {len(actions)}")
+    for msg in actions:
+        print(f"    {msg}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Control your computer with hand gestures")
+    parser.add_argument("--no-preview", action="store_true", help="do not show the window")
+    parser.add_argument("--camera", metavar="N|URL|phone",
+                        help="camera index, stream URL or 'phone' (overrides camera_index)")
+    parser.add_argument("--list-cameras", action="store_true",
+                        help="list available cameras and exit")
+    parser.add_argument("--record", metavar="FILE", help="save detected landmarks to a .jsonl file")
+    parser.add_argument("--replay", metavar="FILE",
+                        help="replay a recording instead of using a camera (implies --dry-run)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="log actions instead of running them")
+    args = parser.parse_args()
+
+    if args.list_cameras:
+        list_cameras()
+        return 0
+
+    cfg = load_config()
+    width, height = cfg.get("width", 640), cfg.get("height", 480)
+    app = App(cfg=cfg, armed=cfg.get("start_armed", False),
+              dry_run=args.dry_run or bool(args.replay))
+    preview = not args.no_preview
+
+    if args.replay:
+        try:
+            _header, rec_frames = load_recording(args.replay)
+        except (OSError, ValueError) as e:
+            print(f"Could not load the recording: {e}")
+            return 1
+        source_label = "replay"
+        frames = replay_frames(rec_frames, width, height, realtime=preview)
+    else:
+        ensure_model()
+        options = vision.HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(MODEL_PATH)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_hands=cfg.get("max_hands", 2),
+            min_hand_detection_confidence=0.6,
+            min_hand_presence_confidence=0.5,
+            min_tracking_confidence=0.5,
+        )
+        landmarker = vision.HandLandmarker.create_from_options(options)
+        source = parse_source(args.camera if args.camera is not None else cfg.get("camera_index", 0))
+        cap = open_camera(source, width, height, cfg.get("phone"))
+        if not cap.isOpened():
+            print(f"Could not open camera {source!r}. "
+                  "Try --list-cameras or another camera_index in config.json.")
+            landmarker.close()
+            return 1
+        source_label = str(source)
+        frames = camera_frames(cap, landmarker, source, width, height, cfg.get("phone"))
+
+    recorder = Recorder(args.record, (width, height)) if args.record else None
+
+    on_top = cfg.get("always_on_top", True)
+    show_panel, show_indices = True, False
+    canvas_size = None
+    if preview:
+        cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+        cv2.setWindowProperty(WINDOW, cv2.WND_PROP_TOPMOST, 1 if on_top else 0)
+
+    toggle = cfg.get("arm_toggle", {}).get("gesture", "?")
+    app.notify(f"Ready. {'ARMED' if app.armed else 'DISARMED'} - "
+               f"hold '{toggle}' to arm/disarm.")
+    if recorder:
+        app.notify(f"Recording landmarks to {args.record}")
+
+    modes = [m for m, on in (("REC", recorder), ("REPLAY", args.replay),
+                             ("DRY RUN", app.dry_run and not args.replay)) if on]
+    stats = Stats(source=source_label, size=(width, height), modes=modes)
+    fps_t, fps_n = time.monotonic(), 0
+    counts: Counter = Counter()
+    n_frames = 0
+
+    try:
+        for frame, detected, det_ms, now in frames:
+            if recorder:
+                recorder.write(detected, now)
+            stats.det_ms = det_ms if not stats.det_ms else 0.9 * stats.det_ms + 0.1 * det_ms
+            hands = process_hands(app, detected, now)
+            n_frames += 1
+            for hv in hands:
+                counts[(hv.hand, hv.info.gesture)] += 1
 
             fps_n += 1
-            if now - fps_t >= 0.5:
-                fps, fps_t, fps_n = fps_n / (now - fps_t), now, 0
-                stats.fps = fps
+            wall = time.monotonic()
+            if wall - fps_t >= 0.5:
+                stats.fps, fps_t, fps_n = fps_n / (wall - fps_t), wall, 0
 
             if preview:
                 canvas = hud.render(frame, app, hands, stats, show_indices, show_panel)
@@ -371,9 +453,13 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        cap.release()
-        landmarker.close()
+        frames.close()  # releases the camera and the detector
+        if recorder:
+            recorder.close()
+            print(f"Saved {recorder.frames} frames to {args.record}")
         cv2.destroyAllWindows()
+    if args.replay:
+        print_summary(counts, app, n_frames)
     return 0
 
 
