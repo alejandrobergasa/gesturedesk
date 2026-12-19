@@ -11,6 +11,8 @@ from pathlib import Path
 
 from actions import ACTION_TYPES, parse_key
 from gestures import GESTURES
+from motion import DEFAULTS as MOTION_DEFAULTS
+from motion import MOTION_GESTURES
 
 HANDS = ("any", "Left", "Right")
 
@@ -33,13 +35,15 @@ def _positive(cfg: dict, key: str, where: str, problems: list[str], *, allow_zer
         problems.append(f"{where}{key}: must be {need}, got {v!r}")
 
 
-def _gesture_and_hand(d: dict, where: str, problems: list[str]) -> None:
+def _gesture_and_hand(d: dict, where: str, problems: list[str], motion: bool = True) -> None:
     g = d.get("gesture")
+    valid = GESTURES | MOTION_GESTURES if motion else GESTURES
     if g is None:
         problems.append(f"{where}.gesture: missing")
-    elif g not in GESTURES:
-        problems.append(f"{where}.gesture: unknown gesture {g!r} "
-                        f"(valid: {', '.join(sorted(GESTURES))})")
+    elif g not in valid:
+        extra = " (swipes cannot arm/disarm)" if g in MOTION_GESTURES else ""
+        problems.append(f"{where}.gesture: unknown gesture {g!r}{extra} "
+                        f"(valid: {', '.join(sorted(valid))})")
     if d.get("hand", "any") not in HANDS:
         problems.append(f"{where}.hand: must be one of {HANDS}, got {d.get('hand')!r}")
 
@@ -94,12 +98,30 @@ def validate(cfg) -> list[str]:
                 problems.append(f"active_zone.max_y: must be between 0 and 1, got {y!r}")
             _positive(zone, "min_hand_size", "active_zone.", problems, allow_zero=True)
 
+    mcfg = cfg.get("motion")
+    if mcfg is not None:
+        if not isinstance(mcfg, dict):
+            problems.append("motion: must be an object")
+        else:
+            for key in mcfg:
+                if key not in MOTION_DEFAULTS:
+                    problems.append(f"motion.{key}: unknown setting "
+                                    f"(valid: {', '.join(MOTION_DEFAULTS)})")
+            if "enabled" in mcfg and not isinstance(mcfg["enabled"], bool):
+                problems.append(f"motion.enabled: must be true or false, got {mcfg['enabled']!r}")
+            pose = mcfg.get("pose")
+            if pose is not None and pose not in GESTURES:
+                problems.append(f"motion.pose: unknown gesture {pose!r} (or null for any)")
+            for key in ("min_travel", "max_seconds", "straightness", "still_speed"):
+                _positive(mcfg, key, "motion.", problems)
+            _positive(mcfg, "refractory_seconds", "motion.", problems, allow_zero=True)
+
     toggle = cfg.get("arm_toggle")
     if toggle is not None:
         if not isinstance(toggle, dict):
             problems.append("arm_toggle: must be an object")
         else:
-            _gesture_and_hand(toggle, "arm_toggle", problems)
+            _gesture_and_hand(toggle, "arm_toggle", problems, motion=False)
             _positive(toggle, "hold_seconds", "arm_toggle.", problems)
 
     bindings = cfg.get("bindings", [])
@@ -118,6 +140,8 @@ def validate(cfg) -> list[str]:
             _action(b["action"], f"{where}.action", problems)
         for key in ("hold_seconds", "repeat_seconds"):
             _positive(b, key, f"{where}.", problems)
+            if key in b and b.get("gesture") in MOTION_GESTURES:
+                problems.append(f"{where}.{key}: swipes fire once when made, they have no {key}")
         if "label" in b and not isinstance(b["label"], str):
             problems.append(f"{where}.label: must be a string")
         sig = (b.get("gesture"), b.get("hand", "any"))

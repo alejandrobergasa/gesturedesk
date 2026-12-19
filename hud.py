@@ -55,6 +55,9 @@ class HandView:
     info: HoldInfo
     lm_img: list
     size: float = 0.0      # wrist to middle-finger base, in frame heights
+    speed: float = 0.0     # palm speed, hand sizes per second
+    trail: list = field(default_factory=list)   # recent palm positions (normalised)
+    swipe: str | None = None                    # swipe made in the last moments
 
 
 @dataclass
@@ -121,6 +124,18 @@ def draw_overlay(frame, hands: list[HandView], show_indices: bool) -> None:
             text(frame, f"{'R' if hv.hand == 'Right' else 'L'}: ignored ({hv.info.action})",
                  (max(min(xs) - 10, 2), max(min(ys) - 10, 12)), 0.42, DIM, outline=True)
             continue
+        # Motion trail of the palm (fades towards the oldest point) + swipe flash.
+        trail = [(int(x * w), int(y * h)) for x, y in hv.trail]
+        for i in range(1, len(trail)):
+            fade = i / len(trail)
+            col = tuple(int(c * fade) for c in CYAN)
+            cv2.line(frame, trail[i - 1], trail[i], col, max(1, int(5 * fade)), cv2.LINE_AA)
+        if hv.swipe:
+            arrow = {"swipe_left": "<<", "swipe_right": ">>", "swipe_up": "^^",
+                     "swipe_down": "vv"}[hv.swipe]
+            cx, cy = trail[-1] if trail else pts[9]
+            text(frame, f"{arrow} {hv.swipe.replace('_', ' ').upper()}", (cx - 70, cy - 40),
+                 0.8, CYAN, 2, outline=True)
         for x, y in pts:
             cv2.circle(frame, (x, y), 3, (255, 255, 255), -1, cv2.LINE_AA)
         for i, f in enumerate(g.FINGERS):
@@ -195,7 +210,7 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
         return
 
     a, info = hv.analysis, hv.info
-    text(p, f"{hv.score * 100:.0f}%", (tx + title_w + 8, y0 + 22), 0.4, DIM)
+    text(p, f"{hv.score * 100:.0f}%  size {hv.size:.2f}", (tx + title_w + 8, y0 + 22), 0.4, DIM)
     stable = info.gesture
     text_right(p, stable or "-", x0 + w - 10, y0 + 24, 0.7, YELLOW if stable else DIM, 2)
     if info.raw != stable:  # the frame's gesture has not passed debouncing yet
@@ -208,6 +223,8 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
         line, lcol = "no gesture recognised", DIM
     elif info.status == "unbound":
         line, lcol = "gesture has no action bound", DIM
+    elif info.status == "moving":
+        line, lcol = "moving (poses only count when still)", CYAN
     else:
         suffix, lcol = _STATUS_STYLE.get(info.status, ("", TEXT))
         line = f"-> {info.action}{suffix}"
@@ -247,7 +264,11 @@ def _hand_card(p, x0, y0, w, hand: str, hv: HandView | None) -> None:
     text(p, f"pinch {a.pinch_ratio:.2f} (<{g.PINCH_RATIO})", (tx, y0 + 163), 0.4,
          GREEN if pinching else DIM)
     text(p, f"thumb: {a.thumb_dir}", (tx + 175, y0 + 163), 0.4, DIM)
-    text(p, f"size {hv.size:.2f}", (tx + 280, y0 + 163), 0.4, DIM)
+    if hv.swipe:
+        text(p, hv.swipe.replace("_", " "), (tx + 270, y0 + 163), 0.42, CYAN)
+    else:
+        text(p, f"speed {hv.speed:3.1f}", (tx + 270, y0 + 163), 0.4,
+             CYAN if hv.info.status == "moving" else DIM)
 
 
 def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndarray:

@@ -35,6 +35,7 @@ from mediapipe.tasks.python import BaseOptions, vision
 import cameras
 import hud
 import model
+import motion
 import settings
 from actions import describe_action, run_action
 from gestures import analyze
@@ -96,6 +97,7 @@ class App:
     events: deque = field(default_factory=lambda: deque(maxlen=20))  # (time, msg, kind)
     idle_since: float | None = None            # armed and no active hand since...
     idle_for: float = 0.0                      # seconds without an active hand while armed
+    trackers: dict = field(default_factory=dict)  # "Left"/"Right" -> motion.MotionTracker
 
     def find_binding(self, gesture: str, hand: str) -> dict | None:
         for b in self.cfg.get("bindings", []):
@@ -178,6 +180,22 @@ class App:
             status = "cooldown" if held >= need else "holding"
         return HoldInfo(status, min(held / need, 1.0), held, need, label)
 
+    def motion_gesture(self, hand: str, gesture: str, now: float) -> str:
+        """A swipe was made: fire its binding at once (no hold). Returns the status."""
+        side = "R" if hand == "Right" else "L"
+        binding = self.find_binding(gesture, hand)
+        if binding is None:
+            self.notify(f"{gesture} ({side}): no action bound")
+            return "unbound"
+        if not self.armed:
+            label = binding.get("label") or describe_action(binding["action"])
+            self.notify(f"{gesture} ({side}) -> {label} (disarmed)")
+            return "disarmed"
+        if now - self.last_fire < self.cfg.get("cooldown_seconds", 1.0):
+            return "cooldown"
+        self.fire(binding, hand, gesture, now)
+        return "fired"
+
     def fire(self, binding: dict, hand: str, gesture: str, now: float) -> None:
         self.last_fire = now
         side = "R" if hand == "Right" else "L"
@@ -210,6 +228,9 @@ class App:
         for h, st in list(self.holds.items()):
             if h not in present and now - st.last_seen > grace:
                 del self.holds[h]
+        for h, tr in list(self.trackers.items()):
+            if h not in present and (not tr.samples or now - tr.samples[-1].t > grace):
+                del self.trackers[h]
 
 
 def fit_frame(frame, width: int, height: int):
@@ -259,6 +280,7 @@ def process_hands(app: App, detected: list[DetectedHand], now: float,
     present = set()
     active: list[HandView] = []
     ignored: list[HandView] = []
+    mcfg = motion.settings(app.cfg)
     for d in detected:
         analysis = analyze(d.lm_world, d.lm_img)
         size = hand_size(d.lm_img, aspect)
@@ -270,8 +292,21 @@ def process_hands(app: App, detected: list[DetectedHand], now: float,
         if d.hand in present:  # two hands with the same label: skip the second
             continue
         present.add(d.hand)
-        info = app.update(d.hand, analysis.gesture, now)
-        active.append(HandView(d.hand, d.score, analysis, info, d.lm_img, size))
+        tracker = app.trackers.setdefault(d.hand, motion.MotionTracker())
+        px = sum(d.lm_img[i].x for i in PALM) / len(PALM)
+        py = sum(d.lm_img[i].y for i in PALM) / len(PALM)
+        swipe = tracker.update(now, px * aspect, py, size, analysis.gesture, mcfg, px, py)
+        speed = tracker.speed(now)
+        # A hand moving fast is not holding a pose: do not let it build up a hold.
+        moving = mcfg["enabled"] and speed > mcfg["still_speed"]
+        info = app.update(d.hand, None if moving else analysis.gesture, now)
+        if moving:
+            info.raw, info.status, info.action = analysis.gesture, "moving", ""
+        if swipe:
+            app.motion_gesture(d.hand, swipe, now)
+        active.append(HandView(d.hand, d.score, analysis, info, d.lm_img, size,
+                               speed=speed, trail=tracker.trail(),
+                               swipe=tracker.recent_swipe(now)))
     app.forget_missing(present, now)
     app.check_idle(now, bool(present))
     return ignored + active  # active last: it wins in the per-hand panel
