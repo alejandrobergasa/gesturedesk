@@ -31,19 +31,26 @@ def _icon_image(armed: bool):
 
 
 class Tray:
-    """Tray icon whose menu actions arrive in `commands` ("arm", "window", "quit")."""
+    """Tray icon. Menu actions arrive in `commands`: "arm", "window", "quit" or
+    ("camera", source)."""
 
-    def __init__(self, is_armed, is_window_visible):
+    def __init__(self, is_armed, is_window_visible, cameras=None, current_camera=None):
         import pystray  # optional dependency: imported only when the tray is used
 
-        self.commands: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self._pystray = pystray
+        self.commands: queue.SimpleQueue = queue.SimpleQueue()
         self._is_armed = is_armed
+        self._is_window_visible = is_window_visible
+        self._cameras = cameras or (lambda: [])          # -> [(source, label), ...]
+        self._current_camera = current_camera or (lambda: None)
+        self._shown: tuple | None = None
         self._armed_shown: bool | None = None
         menu = pystray.Menu(
             pystray.MenuItem("Armed", lambda: self.commands.put("arm"),
                              checked=lambda _item: is_armed()),
             pystray.MenuItem("Show window", lambda: self.commands.put("window"),
                              checked=lambda _item: is_window_visible(), default=True),
+            pystray.MenuItem("Camera", pystray.Menu(self._camera_items)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", lambda: self.commands.put("quit")),
         )
@@ -51,13 +58,34 @@ class Tray:
         self._icon.run_detached()
         self.refresh()
 
+    def _camera_items(self):
+        pystray = self._pystray
+
+        def choose(source):
+            return lambda: self.commands.put(("camera", source))
+
+        def is_current(source):
+            return lambda _item: self._current_camera() == source
+
+        return tuple(pystray.MenuItem(label, choose(source), checked=is_current(source),
+                                      radio=True)
+                     for source, label in self._cameras())
+
     def refresh(self) -> None:
-        """Update the icon colour and tooltip if the armed state changed."""
+        """Update the icon, tooltip and menu when the state they show changes.
+
+        On Windows pystray builds the menu once, so check marks would go stale
+        unless the menu is rebuilt."""
         armed = self._is_armed()
         if armed != self._armed_shown:
             self._armed_shown = armed
             self._icon.icon = _icon_image(armed)
             self._icon.title = f"gesturedesk - {'ARMED' if armed else 'disarmed'}"
+        state = (armed, self._is_window_visible(), self._current_camera(),
+                 tuple(self._cameras()))
+        if state != self._shown:
+            self._shown = state
+            self._icon.update_menu()
 
     def stop(self) -> None:
         self._icon.stop()
