@@ -109,6 +109,10 @@ the panel). Action types: `key`, `hotkey`, `type`, `command`, `open`.
 Available gestures: `fist`, `open_palm`, `point`, `victory`, `three`, `four`, `rock`,
 `spiderman`, `call`, `L`, `thumbs_up`, `thumbs_down`, `pinch`, `ok`.
 
+config.json is validated at startup and on reload (`r`): unknown gestures, keys or action
+types, missing fields and duplicate bindings are reported with their location, and an invalid
+reload keeps the previous config running.
+
 Timing: `hold_seconds` (how long to hold before firing), `cooldown_seconds` (between actions),
 `repeat_seconds` per binding (repeat while held), `debounce_seconds` (a new gesture must persist
 this long before it counts) and `lost_hand_grace_seconds` (brief tracking losses are ignored).

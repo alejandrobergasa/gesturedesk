@@ -9,8 +9,11 @@ from pynput.keyboard import Controller, Key, KeyCode
 
 _kb = Controller()
 
+ACTION_TYPES = ("key", "hotkey", "type", "command", "open", "print")
 
-def _parse_key(name: str):
+
+def parse_key(name: str):
+    """pynput key for a name such as "ctrl", "media_next" or "a"; ValueError if unknown."""
     name = name.strip().lower()
     aliases = {"win": "cmd", "windows": "cmd", "control": "ctrl", "escape": "esc",
                "return": "enter", "del": "delete"}
@@ -23,11 +26,16 @@ def _parse_key(name: str):
 
 
 def _press_combo(keys: list[str]) -> None:
-    parsed = [_parse_key(k) for k in keys]
-    for k in parsed:
-        _kb.press(k)
-    for k in reversed(parsed):
-        _kb.release(k)
+    parsed = [parse_key(k) for k in keys]
+    pressed = []
+    try:
+        for k in parsed:
+            _kb.press(k)
+            pressed.append(k)
+    finally:
+        # Always release what was pressed: a stuck Ctrl/Win would hijack the keyboard.
+        for k in reversed(pressed):
+            _kb.release(k)
 
 
 def describe_action(action: dict) -> str:

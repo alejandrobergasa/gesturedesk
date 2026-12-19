@@ -20,7 +20,6 @@ Keys (with the window focused):
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 import urllib.request
@@ -35,6 +34,7 @@ from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python import vision
 
 import hud
+import settings
 from actions import describe_action, run_action
 from gestures import analyze
 from hud import HandView, HoldInfo, Stats
@@ -57,8 +57,7 @@ def ensure_model() -> None:
 
 
 def load_config() -> dict:
-    with open(CONFIG_PATH, encoding="utf-8") as f:
-        return json.load(f)
+    return settings.load_config(CONFIG_PATH)
 
 
 @dataclass
@@ -352,7 +351,13 @@ def main() -> int:
         list_cameras()
         return 0
 
-    cfg = load_config()
+    try:
+        cfg = load_config()
+    except settings.ConfigError as e:
+        print("config.json has problems:")
+        for problem in e.problems:
+            print(f"  - {problem}")
+        return 1
     width, height = cfg.get("width", 640), cfg.get("height", 480)
     app = App(cfg=cfg, armed=cfg.get("start_armed", False),
               dry_run=args.dry_run or bool(args.replay))
@@ -446,8 +451,11 @@ def main() -> int:
                     try:
                         app.cfg = load_config()
                         app.notify("config.json reloaded")
-                    except Exception as e:  # noqa: BLE001
-                        app.notify(f"Error in config.json: {e}", "error")
+                    except settings.ConfigError as e:
+                        # Keep running with the previous, valid config.
+                        for problem in e.problems:
+                            print(f"  config.json: {problem}")
+                        app.notify(f"config.json invalid, kept previous: {e.problems[0]}", "error")
                 if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                     break
     except KeyboardInterrupt:
