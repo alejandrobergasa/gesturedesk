@@ -9,9 +9,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_gestures import make_hand  # noqa: E402
+
 from main import App, process_hands  # noqa: E402
 from recording import DetectedHand, Recorder, load_recording  # noqa: E402
-from test_gestures import make_hand  # noqa: E402
 
 CFG = {
     "hold_seconds": 0.6,

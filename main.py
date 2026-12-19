@@ -30,8 +30,7 @@ from pathlib import Path
 import cv2
 import mediapipe as mp
 import numpy as np
-from mediapipe.tasks.python import BaseOptions
-from mediapipe.tasks.python import vision
+from mediapipe.tasks.python import BaseOptions, vision
 
 import hud
 import model
@@ -360,7 +359,7 @@ def camera_frames(cap, landmarker, source, width: int, height: int, phone_cfg: d
             detected = [DetectedHand(handed[0].category_name, handed[0].score, lm_img, lm_world)
                         for lm_img, lm_world, handed in zip(result.hand_landmarks,
                                                             result.hand_world_landmarks,
-                                                            result.handedness)]
+                                                            result.handedness, strict=True)]
             yield frame, detected, det_ms, time.monotonic()
     finally:
         cap.release()
