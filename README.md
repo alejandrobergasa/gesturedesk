@@ -88,6 +88,20 @@ To make it permanent, put the index, `"phone"` or the URL in `camera_index` in `
 If you use a webcam app on your phone, turn off its mirror mode: gesturedesk already mirrors the
 image (if the HUD says `L` when you raise your right hand, it is mirrored twice).
 
+## Record and replay sessions
+
+```bash
+python main.py --record recordings/session.jsonl   # use it normally, landmarks are saved
+python main.py --replay recordings/session.jsonl   # replay with the full HUD, no camera
+python main.py --replay recordings/session.jsonl --no-preview   # instant summary
+```
+
+A recording stores only the detected landmarks (no video), one JSON line per frame. Replaying
+runs the exact same gesture pipeline on the recording's own clock and always in **dry run**
+(actions are logged, never executed), then prints how many frames each gesture was seen and
+which actions would have fired. Useful to tune thresholds and to turn real sessions into tests.
+`--dry-run` also works with a live camera.
+
 ## Configuration
 
 Everything lives in `config.json`. Each binding accepts an optional `label` (the text shown in

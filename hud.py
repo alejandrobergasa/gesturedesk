@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -62,6 +62,7 @@ class Stats:
     det_ms: float = 0.0
     source: str = ""
     size: tuple[int, int] = (0, 0)
+    modes: list[str] = field(default_factory=list)   # e.g. ["REC"], ["REPLAY"], ["DRY RUN"]
 
 
 # ------------------------------------------------------------------- primitives
@@ -232,8 +233,16 @@ def draw_panel(height: int, app, hands: list[HandView], stats: Stats) -> np.ndar
     cv2.circle(p, (18, 20), 7, col, -1, cv2.LINE_AA)
     text(p, "ARMED" if app.armed else "DISARMED", (32, 27), 0.7, col, 2)
     text_right(p, f"{stats.fps:4.1f} fps", w - 12, 27, 0.55)
-    text(p, f"detection {stats.det_ms:4.1f} ms   camera {stats.source}   "
+    text(p, f"detection {stats.det_ms:4.1f} ms   camera {_clip(stats.source, 14)}   "
             f"{stats.size[0]}x{stats.size[1]}", (12, 50), 0.4, DIM)
+    # Mode badges (REC / REPLAY / DRY RUN) next to the armed state.
+    bx = 32 + cv2.getTextSize("DISARMED", FONT, 0.7, 2)[0][0] + 14
+    for mode in stats.modes:
+        mcol = {"REC": RED, "REPLAY": CYAN}.get(mode, ORANGE)
+        (tw, _), _ = cv2.getTextSize(mode, FONT, 0.4, 1)
+        cv2.rectangle(p, (bx, 12), (bx + tw + 10, 30), mcol, 1, cv2.LINE_AA)
+        text(p, mode, (bx + 5, 26), 0.4, mcol)
+        bx += tw + 16
 
     by_hand = {hv.hand: hv for hv in hands}
     _hand_card(p, 8, 62, w - 16, "Right", by_hand.get("Right"))
