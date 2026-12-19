@@ -1,5 +1,7 @@
 # gesturedesk
 
+[![tests](https://github.com/alejandrobergasa/gesturedesk/actions/workflows/tests.yml/badge.svg)](https://github.com/alejandrobergasa/gesturedesk/actions/workflows/tests.yml)
+
 Control your computer with hand gestures while you work: volume, tabs, music, screenshots…
 Real-time hand tracking with MediaPipe (21 landmarks per hand) and OpenCV — using your webcam
 or your phone's camera.
